@@ -1,0 +1,19 @@
+# InstancedMesh2
+
+> InstancedMesh2 (@three.ez/instanced-mesh) is a three.js library that enhances InstancedMesh with dynamic capacity, per-instance frustum culling, BVH-accelerated raycasting, sorting, per-instance visibility/opacity/uniforms, level of detail (LOD), shadow LOD and skinning.
+
+## Documentation Sets
+
+- [Abridged documentation](https://agargaro.github.io/instanced-mesh/legacy/llms-small.txt): a compact version of the documentation for InstancedMesh2, with non-essential content removed
+- [Complete documentation](https://agargaro.github.io/instanced-mesh/legacy/llms-full.txt): the full documentation for InstancedMesh2
+
+## Notes
+
+- The complete documentation includes all content from the official documentation
+- The content is automatically generated from the same source as the official documentation
+
+## Optional
+
+- [npm package](https://www.npmjs.com/package/@three.ez/instanced-mesh)
+- [GitHub repository](https://github.com/three-ez/instanced-mesh)
+- [Discord](https://discord.gg/MVTwrdX3JM)
