@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Culling stress test</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Culling stress test</h1>
+      <p>Up to two million static octahedrons and no BVH: while the camera turns, every frame tests the bounding sphere of every instance (linear culling). The controls show the CPU time spent selecting per frame.</p>
+      <p>A still camera reuses the last selection, so stop the rotation to compare with frames that skip culling.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

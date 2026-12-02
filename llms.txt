@@ -1,48 +1,256 @@
-# InstancedMesh2 (@three.ez/instanced-mesh)
+# @three.ez/instanced-mesh
 
-> Enhanced `InstancedMesh` for three.js with dynamic capacity, per-instance frustum culling, fast raycasting via a dynamic BVH, sorting, per-instance visibility/opacity/uniforms, LOD, shadow LOD and skinning.
+> `InstancedMesh2`: a TypeScript replacement for three.js `InstancedMesh` (three.js r187). One geometry drawn many times with per-instance transform, color, opacity, visibility, uniforms, morph weights and skeleton pose, plus per-instance frustum culling (linear or BVH), sorting, LOD, shadow LOD, baked skeletal and morph (vertex animation texture) animation played on the GPU and raycasting. Runs on `WebGLRenderer`, on `WebGPURenderer` with native WebGPU and on `WebGPURenderer` with the WebGL2 fallback (`forceWebGL` included), with the same API.
 
-Use this library when a three.js scene needs to render and efficiently manage thousands to millions of instances with per-instance control. It is an alternative to `THREE.InstancedMesh`.
+When to use it:
+- Use `InstancedMesh2` to draw many copies of one geometry (vegetation, rocks, crowds, buildings, props, particles) when instances are added or removed, move out of view, need per-instance color, opacity, visibility, uniforms, LOD, sorting, raycasting, morph targets or skeletal animation, or when a large population needs culling.
+- Use three.js `InstancedMesh` for a small fixed set of instances that is always in view; use `BatchedMesh` for many different geometries.
+- Part of three.ez (https://github.com/agargaro/three.ez), a collection of libraries that simplify three.js development.
 
-## Installation
+Package facts:
+- ESM only, `import { InstancedMesh2 } from '@three.ez/instanced-mesh'`. Peer dependency: `three` `>=0.187.0 <0.188.0`. Types are bundled.
+- `InstancedMesh2` extends `THREE.Mesh`, not `THREE.InstancedMesh`.
+- An instance is identified by a stable integer ID. Removing an instance never changes other IDs; a freed ID may be reused by a later `addInstances`. Culling, sorting and LOD never move instance data.
 
-```bash
-npm install @three.ez/instanced-mesh three
-```
+## Required setup (most common mistake)
+
+Call `prepareInstancedRenderer(renderer)` once before constructing, compiling or rendering any `InstancedMesh2`. Constructing a mesh earlier throws. A `WebGPURenderer` must be initialized first: `await renderer.init()`, otherwise `prepareInstancedRenderer` throws.
 
 ```ts
-import { InstancedMesh2 } from '@three.ez/instanced-mesh';
+import { WebGPURenderer } from 'three/webgpu'; // or WebGLRenderer from 'three'
+import { InstancedMesh2, prepareInstancedRenderer, uninstallInstancedRenderer } from '@three.ez/instanced-mesh';
+
+const renderer = new WebGPURenderer();
+await renderer.init(); // WebGPURenderer only
+prepareInstancedRenderer(renderer);
 
 const mesh = new InstancedMesh2(geometry, material, { capacity: 1000 });
-mesh.addInstances(1000, (obj, index) => {
-  obj.position.x = index;
+mesh.addInstances(1000, (instance, id) => {
+  instance.position.set(id, 0, 0);
 });
 scene.add(mesh);
 ```
 
-## Core API
+- Exactly one renderer is active per loaded copy of the library. To use another one, `uninstallInstancedRenderer()` first; existing meshes are not migrated.
+- Uninstalling never disposes the renderer, geometries, materials or mesh data. `renderer.dispose()` uninstalls automatically.
+- `mesh.dispose()` frees the GPU resources of the mesh and of its LOD levels (not geometries, materials, skeleton or bakes) and keeps CPU data: a disposed mesh can be drawn again. Remove a single LOD level with `removeLOD(index, true)`, not with its `dispose()`.
+- Different meshes never share instance data. Parts of a model that move together are one mesh: merge their geometries with groups and pass an array of materials.
 
-- `new InstancedMesh2(geometry, material, params?)` - `params`: `{ capacity = 1000, createEntities = false, allowsEuler = false, useDistanceForLOD = false, renderer? }`.
-- `addInstances(count, callback)` / `removeInstances(...ids)` / `clearInstances()` - dynamic capacity, buffers expand automatically.
-- `instances[i]` - `InstancedEntity` (Object3D-like) when `createEntities: true`. Call `instance.updateMatrix()` after transforms.
-- `computeBVH({ margin }?)` - build the dynamic BVH to accelerate raycasting and frustum culling.
-- `sortObjects` + `customSort = createRadixSort(mesh)` - sort instances to reduce overdraw and render transparency.
-- `setVisibilityAt(id, value)` / `setOpacityAt(id, value)` / `setColorAt(id, color)`.
-- `initUniformsPerInstance({ fragment: { ... } })` + `setUniformAt(id, name, value)` - per-instance shader uniforms.
-- `addLOD(geometry, material, distance)` / `addShadowLOD(geometry, distance?)` - level of detail.
-- `initSkeleton(skeleton)` + `setBonesAt(id)` - instanced skinning.
+## Constructor
 
-## Key notes
+`new InstancedMesh2(geometry, material, options?)`
 
-- Requires three.js >= 0.159.0.
-- Geometry cannot be shared: if reused across meshes it is cloned automatically.
-- Call `updateMatrix()` on an `InstancedEntity` after changing its transform.
-- Updating a BVH is expensive; build it once instances are mostly static.
-- `capacity` defaults to 1000 and grows automatically.
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `capacity` | `0` | Initial number of slots. Grows automatically; the first `addInstances` on an empty mesh allocates at least 1000. |
+| `maxCapacity` | `Infinity` | Upper bound; exceeding it throws `RangeError`. |
+| `createEntityArray` | `false` | Keep one persistent `InstancedEntity` per ID in `mesh.instances` (more memory). |
+| `allowsEuler` | `false` | Entities expose `rotation` (Euler) kept in sync with `quaternion` (has a cost). |
+| `useDistanceForLOD` | `true` | LOD metric is distance (`true`) or screen size (`false`). Fixed at construction. |
 
-## Links
+`mesh.instances` is `InstancedEntity[] | null` (null without `createEntityArray`; use `mesh.instances![0]`). `mesh.capacity`, `mesh.instancesCount` (occupied IDs) and `mesh.count` (instances drawn in the current selection) are different numbers.
 
-- Documentation: https://agargaro.github.io/instanced-mesh/
-- Full LLM context: https://agargaro.github.io/instanced-mesh/llms-full.txt
-- npm: https://www.npmjs.com/package/@three.ez/instanced-mesh
-- Repository: https://github.com/three-ez/instanced-mesh
+## Lifecycle
+
+```ts
+mesh.addInstances(count, (instance, id) => {});   // returns this; reuses freed IDs, then grows
+mesh.removeInstances(id0, id1, ...);              // returns this
+mesh.clearInstances();                            // returns this; keeps capacity
+mesh.resizeCapacity(capacity);                    // returns this; shrinking drops IDs >= capacity
+mesh.ensureCapacity(capacity);                    // grow only
+mesh.updateInstances((instance, id) => {});       // decompose, callback, recompose for every active ID
+mesh.updateInstancesPosition((instance, id) => {}); // same, but only position is committed (faster)
+```
+
+- Without `createEntityArray`, the callback entity is a single reused temporary object: do not store it, do not call `remove()` on it, do not nest `updateInstances` or add/remove instances inside callbacks.
+- `instance.updateMatrix()` is called automatically after `addInstances`/`updateInstances` callbacks. With `createEntityArray`, call `instance.updateMatrix()` yourself after changing `position`, `quaternion`, `scale` outside those callbacks (`updateMatrixPosition()` if only position changed).
+
+## Per-instance data (by ID)
+
+```ts
+mesh.setMatrixAt(id, matrix);  mesh.getMatrixAt(id, targetMatrix);  // stored as 3 affine rows: the 4th row is ignored, reads back 0 0 0 1
+mesh.getPositionAt(id, targetVector3);          // local to the mesh
+mesh.copyTransformTo(id, object3D);             // decompose into position/quaternion/scale; call object3D.updateMatrix() after
+mesh.setColorAt(id, color);    mesh.getColorAt(id, targetColor);   // color: ColorRepresentation
+mesh.setOpacityAt(id, 0.5);    mesh.getOpacityAt(id);              // multiplies material alpha; set material.transparent yourself
+mesh.setVisibilityAt(id, false); mesh.getVisibilityAt(id); // unchecked: id must be occupied
+mesh.getActiveAt(id);                           // read-only: is the ID occupied
+```
+
+Getters take caller-provided targets and do not allocate. Colors/opacity create an RGBA buffer on first use; new and reused IDs start white with opacity 1. For transparent instances enable `mesh.sortObjects = true` and usually `material.depthWrite = false`.
+
+## InstancedEntity (`mesh.instances![id]` or the callback argument)
+
+`id`, `mesh`, `position`, `quaternion`, `scale` (and `rotation` with `allowsEuler`), `userData`, `visible`, `active` (read-only), `color` (setter takes `ColorRepresentation`, getter returns a shared `Color`), `opacity`, `morph`, `matrix`, `matrixWorld`; methods `updateMatrix()`, `updateMatrixPosition()`, `applyMatrix4(m)`, `copyTransformTo(object3D)`, `setUniform(location, value)`, `getUniform(location, target?)`, `updateBones(...)`, `remove()`, and the usual `Object3D`-style TRS helpers (`rotateX`, `rotateOnAxis`, `translateX`...). Shear is not supported: only translation, rotation and scale (negative, nonuniform and zero scales are fine).
+
+## Frustum culling
+
+- Runs automatically before drawing for each camera (`mesh.autoFrustumCulling = true`). Set it to `false` to freeze the current selection.
+- `mesh.onFrustumEnter = (id, camera, cameraLOD?, lodIndex?) => boolean` rejects instances with custom logic (return `false` to skip). `getPositionAt` is local to the mesh.
+- `mesh.perObjectFrustumCulled = false` (default `true`) skips the per-instance test: every visible instance is drawn and `onFrustumEnter` is not called. LOD levels share their owner's flag.
+- `mesh.frustumCulled` (inherited) still rejects the whole mesh using `mesh.boundingSphere`. The application manages `boundingSphere` and `boundingBox`: `addInstances`, `removeInstances`, `setMatrixAt` and `updateInstances` never update them, because recomputing visits every instance and would be a bottleneck with many changes per frame. Call `mesh.computeBoundingSphere()` / `computeBoundingBox()` after the transforms are set and again after adding, removing or moving instances outside the current bounds (only `clearInstances` resets them to `null`). three.js computes a missing sphere on the first render: a mesh rendered while still empty keeps an empty sphere and stays culled until you recompute it. With instances spread everywhere or changing constantly, set `mesh.frustumCulled = false` instead (per-instance culling still runs).
+
+## BVH (spatial index for culling and raycasting)
+
+```ts
+mesh.computeBVH({ margin: 0, getBBoxFromBSphere: false, accurateCulling: true }); // call after matrices are set; auto-updates later
+mesh.disposeBVH();
+mesh.autoUpdateBVH = true;   // set matrix writes move instances in the BVH
+mesh.bvh;                    // InstancedBVH | null
+```
+
+Good for mostly static, scattered instances. `margin > 0` makes moving instances cheaper to update and queries slightly slower. Changing the geometry disposes the BVH.
+
+## Sorting
+
+`mesh.sortObjects = true` sorts the drawn instances by view depth each selection (front-to-back for opaque, back-to-front for transparent materials). Default `false`. There is no `customSort`/`createRadixSort`.
+
+## Raycasting
+
+Works with the standard `Raycaster`; hits have world-space `point`/`distance` and `instanceId` (the stable ID). Uses the BVH when present, otherwise tests all active instances. There is no `raycastOnlyFrustum`.
+
+## Per-instance uniforms
+
+```ts
+const { metalness, emissive } = mesh.initUniformsPerInstance({ fragment: { metalness: 'float', roughness: 'float', emissive: 'vec3' }, vertex: { /* same format */ } }); // typed locations
+mesh.setUniformAt(id, metalness, 0.5);                   // float: number; vec2/vec3/vec4/mat3/mat4: Vector2/Vector3|Color/Vector4/Matrix3/Matrix4
+mesh.getUniformAt(id, metalness);                        // float -> number
+mesh.getUniformAt(id, emissive, new Color());            // others -> read into target
+instance.setUniform(metalness, 0.5);                     // entities, e.g. in onCreation
+```
+
+- Writes and reads take only the locations returned by `initUniformsPerInstance` (one per name, typed by the schema), never names; there is no lookup by name, so keep the returned object. A location is valid on the mesh, its LOD levels and its `clone`/`copy` results.
+- `initUniformsPerInstance` can be called only once (second call throws); values start at 0. Names must be GLSL identifiers (no `gl_` prefix, no `__`, not starting with `ezim2`).
+- `WebGLRenderer`: a local variable with the uniform name shadows the material uniform of the same name (`metalness`, `roughness`, `emissive`, `diffuse` = color, `ShaderMaterial` uniforms, uniforms added in `onBeforeCompile`).
+- `WebGPURenderer` (both backends): built-in node materials read uniforms named like their properties (`color`, `metalness`, `roughness`, `emissive`...). In custom node graphs use the TSL node `instancedUniform(name, type, fallback?)`, e.g. `material.colorNode = texture(map, uv().add(instancedUniform('offset', 'vec2')))`. Without `fallback` a missing uniform is a build error.
+
+## LOD and shadow LOD
+
+```ts
+mesh.addLOD(geometryMid, material, 50);   // metric: distance (default) or screen-size fraction; level 0 is the mesh itself
+mesh.addLOD(geometryLow, material, 200, 0.1); // optional hysteresis in [0, 1)
+mesh.addShadowLOD(geometryMid);           // first shadow level metric is unused
+mesh.addShadowLOD(geometryLow, 100);
+mesh.updateLOD(levelIndex, metric?, hysteresis?);   // main levels from 1
+mesh.updateShadowLOD(levelIndex, metric?, hysteresis?); // shadow levels from 0
+mesh.updateAllLOD(metrics?, hysteresis?);  mesh.updateAllShadowLOD(metrics?, hysteresis?);
+mesh.removeLOD(levelIndex);  mesh.removeShadowLOD(levelIndex);  mesh.clearLOD();  mesh.clearShadowLOD();
+```
+
+Levels are ordered by metric and share the owner's instance data and culling bounds: level geometries must fit inside the owner geometry (simplified levels do). Metrics must be finite, > 0 and unique; one level per geometry. An orthographic LOD camera cannot be used with the distance metric. Call LOD methods on the owner mesh, never on a level object.
+
+## Morph targets
+
+```ts
+mesh.setMorphAt(id, meshWithMorphTargetInfluences); // copies morphTargetInfluences; the first call fixes the target count
+mesh.getMorphAt(id, targetMesh?);                   // throws before the first setMorphAt (without a morph bake)
+```
+
+### Baked morph animation (VAT)
+
+Morph clips (glTF weight tracks such as the Horse gallop) are sampled once; for each geometry drawn, a vertex animation texture holds the morphed vertices of every frame, so a vertex reads two frames instead of every target and a playing instance costs no CPU time and no upload per frame.
+
+```ts
+import { MorphAnimationBake } from '@three.ez/instanced-mesh';
+
+const bake = new MorphAnimationBake(horseMesh, { precision: 'full' }); // the mesh whose morphTargetInfluences the clips animate
+const gallop = bake.addClip(gltf.animations[0], 30);   // returns the clip index
+horses.setAnimationBake(bake);                          // same playback API as skeletal bakes
+horses.playAnimationAt(id, gallop, time, speed);
+horses.animationTime += delta;                          // each frame, on the owner mesh
+```
+
+- Playback, queries, crossfades and blends are the skeletal ones below. `setMorphAt` stops the playback of the instance, which then shows those weights; `getMorphAt` returns the weights an instance shows.
+- Memory: `16 · texels per vertex · vertexCount` bytes per frame and geometry (8 with `'half'`), on the GPU and the same on the CPU, at most 2048 × 2048 texels per geometry (`bake.getVertexFramesByteLength(geometry)`). `bake.dispose()` frees textures and CPU sums; a later draw rebuilds them.
+- Bounds cover every frame, also weights outside [0, 1]. A mesh holds one bake: skeletal or morph.
+
+## Skinning
+
+```ts
+mesh.initSkeleton(skeleton, disableMatrixAutoUpdate = true, bindMatrix?); // once per skeleton; every instance starts in bind pose
+mixer.update(delta);
+mesh.setBonesAt(id);                                  // capture the skeleton's current pose into an instance
+mesh.setBoneMatricesAt(id, boneMatrices, offset?);  mesh.getBoneMatricesAt(id, target, offset?);
+mesh.copyBonesAt(id, sourceId);  mesh.getBoneMatrixAt(id, boneIndex, targetMatrix);
+mesh.computeSkinBoundingBox();  mesh.expandSkinBoundingBox();  mesh.computeSkinBoundingBoxFromClips(root, clips, samplesPerSecond?, highPrecision?);
+mesh.setSkinBoundingBox(box);                        // keep a precomputed box (offline bake, another mesh with the same geometry)
+```
+
+Bounds used for culling come from `skinBoundingBox`; compute them over the animations you play (`computeSkinBoundingBoxFromClips`) or instances can be culled while still visible.
+
+## Baked skeletal animation
+
+Clips are sampled once into a texture shared by every mesh of the rig and played per instance in the vertex shader: a playing instance costs no CPU time and no upload per frame.
+
+```ts
+import { SkeletalAnimationBake, createInstancedMesh2From } from '@three.ez/instanced-mesh';
+
+const bake = new SkeletalAnimationBake(skinnedMesh.skeleton, { precision: 'full' }); // 'half': half the memory
+const walk = bake.addClip(gltf.animations[0], 30);   // returns the clip index; frames per second, default 30
+
+const crowd = createInstancedMesh2From(skinnedMesh, { capacity: 5000 }); // a SkinnedMesh brings its skeleton and bind matrix
+crowd.setAnimationBake(bake, true);                  // true: enable crossfades and blends
+crowd.addInstances(5000, (instance) => instance.playAnimation(walk, Math.random() * bake.getClipDuration(walk)));
+
+crowd.animationTime += delta;                        // each frame, on the owner mesh: the only per-frame work
+```
+
+- Per instance: `playAnimationAt(id, clip, time = 0, speed = 1, loop = LoopRepeat, fadeDuration = 0)`, `setAnimationSpeedAt(id, speed)`, `stopAnimationAt(id, fadeDuration?)`, `blendAnimationAt(id, clip, weight = 0.5, time?, speed?, loop?)`, `setAnimationBlendWeightAt(id, weight)`. Entities have `playAnimation`, `stopAnimation`, `blendAnimation`.
+- Queries: `getAnimationClipAt(id)` (-1 without playback), `getAnimationTimeAt(id)`, `getAnimationTimeLeftAt(id)`, `isAnimationFinishedAt(id)`.
+- `loop` is `LoopRepeat`, `LoopOnce` (clamped at the end) or `LoopPingPong`. Negative speed plays backwards, 0 holds. Fades and blends require `crossFade`.
+- `setAnimationBake` with a skeletal bake requires a skeleton (`initSkeleton` or conversion from a `SkinnedMesh`) with the bake's bone count. Bounds cover every baked frame. `mesh.animationBake` is `SkeletalAnimationBake | MorphAnimationBake | null`: narrow it with `bake.isSkeletalAnimationBake` or `bake.isMorphAnimationBake` (both bakes declare both).
+- Call playback methods and set `animationTime` on the owner mesh, never on a LOD level.
+- `bake.toData()` and `SkeletalAnimationBake.fromData(skeleton, data, options?)` store and restore a bake without a mixer; bone names must match in order.
+
+### Skinning cost per LOD level
+
+```ts
+import { reduceSkinInfluences } from '@three.ez/instanced-mesh';
+
+const { geometry: farGeometry } = reduceSkinInfluences(geometryLow, bake, { error: 0.01, maxInfluences: 1 });
+crowd.addLOD(farGeometry, material, 80, 0, { interpolateFrames: false }); // nearest baked frame instead of blending two
+```
+
+`reduceSkinInfluences(geometry, bakeOrClipPoses, { error, maxInfluences?, errorAbsolute?, bindMatrix? })` returns `{ geometry, influences, error }`: a new geometry with fewer influences per vertex within `error` over the measured poses. A coarse level with one influence and no interpolation reads 3 texels per vertex instead of 24–48.
+
+## Conversion
+
+```ts
+import { createInstancedMesh2From } from '@three.ez/instanced-mesh';
+const instanced = createInstancedMesh2From(mesh, options?); // Mesh, SkinnedMesh or InstancedMesh; geometry is shared, never cloned
+```
+
+`InstancedMesh` sources copy matrices, colors and morph weights into IDs `0..count-1`. Geometries with other `InstancedBufferAttribute`s throw.
+
+## Clone and copy
+
+```ts
+const copy = mesh.clone();     // same construction options; recursive (default true) also clones children other than LOD levels
+target.copy(mesh, recursive?); // target created with the same maxCapacity, allowsEuler, createEntityArray, useDistanceForLOD
+```
+
+The clone owns an independent copy of every instance and its data (matrices, colors, morph weights, poses, uniforms, playback), free IDs, bounds and the current draw selection, plus new LOD levels like the source's. Geometry, materials, skeleton, animation bake, uniform layout and `onFrustumEnter` are shared. Not copied: the BVH (call `computeBVH()` on the clone), entity `userData` and properties you added to entities. Cloning or copying a LOD level throws: clone its owner.
+
+## Data buffers
+
+`mesh.matricesBuffer`, `colorsBuffer`, `bonesBuffer`, `morphBuffer`, `uniformsBuffer` expose `partialUpdate` (default `true`: each upload covers the range of the changed instances, or scatters them on the GPU when they are sparse; `false`: the whole buffer once when anything changed, with no per-write tracking). Unchanged data is never uploaded. On native WebGPU in Chromium, writes below 4 MiB are copied synchronously at a higher cost per byte, so a changed range just below 4 MiB can be slower than a whole buffer of 4 MiB or more: `partialUpdate = false` can help when most frames change such a span.
+
+## Differences from the legacy 0.3.x API
+
+- Needs `prepareInstancedRenderer(renderer)`; supports `WebGPURenderer`.
+- Renamed: `createEntities` -> `createEntityArray`, `autoUpdate` -> `autoFrustumCulling`, `resizeBuffers` -> `resizeCapacity`, `InstancedMeshBVH` -> `InstancedBVH`, `entity.copyTo` -> `copyTransformTo`, `customData` -> `userData`.
+- Removed: `customSort`, `createRadixSort`, `raycastOnlyFrustum`, public data textures.
+- Not yet available: `toJSON` with instance data, GLSL chunks for hand-written `ShaderMaterial`s (use `onBeforeCompile` on `WebGLRenderer`).
+
+## Docs
+
+- [README](https://github.com/agargaro/instanced-mesh/blob/webgpu/README.md): overview and installation (npm and CDN import map; `bvh.js` is a runtime dependency).
+- [Architecture](https://github.com/agargaro/instanced-mesh/blob/webgpu/docs/ARCHITECTURE.md): renderer integration, storage and synchronization contracts.
+- [Feature specifications](https://github.com/agargaro/instanced-mesh/blob/webgpu/docs/FEATURES.md): per-feature contracts in `docs/features/`.
+- [Examples](https://agargaro.github.io/instanced-mesh/examples/): one live example per feature, each linking its source in [examples/](https://github.com/agargaro/instanced-mesh/tree/webgpu/examples).
+- [0.3.x documentation](https://agargaro.github.io/instanced-mesh/legacy/): the legacy API, not valid for 1.0.
+- Declarations: `build/types/index.d.ts` in this package; TypeScript sources in `src/`.
+
+## Roadmap
+
+GPU culling, GPU sorting and GPU update of instance data (WebGPU compute). The CPU implementation stays available on every renderer.

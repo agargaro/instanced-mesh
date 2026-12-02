@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · three.js instancing for WebGL and WebGPU</title>
+    <meta name="description" content="InstancedMesh2 for three.js r187: per-instance culling, sorting, LOD, skinning and baked animation on WebGLRenderer and WebGPURenderer.">
+    <link rel="icon" href="data:,">
+    <link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt">
+    <style>
+      :root { color-scheme: dark; }
+      body { margin: 0; background: #101820; color: #edf5fa; font: 16px/1.55 system-ui, sans-serif; }
+      main { max-width: 880px; margin: 0 auto; padding: 56px 16px 48px; }
+      h1 { font-size: clamp(32px, 6vw, 48px); line-height: 1.1; margin: 0 0 12px; letter-spacing: -0.02em; }
+      .lead { font-size: 19px; color: #b1c3d0; margin: 0 0 28px; max-width: 680px; }
+      .hero { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border: 1px solid #344552; border-radius: 14px; background: #16222c; margin: 0 0 28px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 36px; }
+      .actions a { padding: 10px 16px; border-radius: 8px; border: 1px solid #526879; color: #edf5fa; text-decoration: none; font-weight: 600; }
+      .actions a.primary { background: #62d6bb; border-color: #62d6bb; color: #101820; }
+      .actions a:hover { border-color: #62d6bb; }
+      pre { margin: 0 0 36px; padding: 14px 16px; overflow-x: auto; background: #16222c; border: 1px solid #344552; border-radius: 10px; }
+      code { font: 14px ui-monospace, SFMono-Regular, Consolas, monospace; color: #edf5fa; }
+      ul { list-style: none; margin: 0 0 36px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
+      li { padding: 14px 16px; border: 1px solid #344552; border-radius: 12px; background: #16222c; color: #b1c3d0; font-size: 15px; }
+      li strong { display: block; color: #edf5fa; margin-bottom: 2px; }
+      footer { border-top: 1px solid #344552; padding-top: 20px; color: #8da2b1; font-size: 14px; }
+      footer a { color: #b1c3d0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>InstancedMesh2</h1>
+      <p class="lead">three.js <code>InstancedMesh</code>, supercharged: per-instance culling, sorting, LOD, skinning and baked animation, with one API on <code>WebGLRenderer</code>, native WebGPU and the WebGL2 fallback.</p>
+
+      <a href="./examples/baked-armies/"><img class="hero" src="./media/baked-armies.jpg" alt="Thousands of animated monsters fighting, rendered with baked skeletal animation and LOD"></a>
+
+      <nav class="actions">
+        <a class="primary" href="./examples/">Live examples</a>
+        <a href="https://github.com/agargaro/instanced-mesh#readme">Documentation</a>
+        <a href="https://www.npmjs.com/package/@three.ez/instanced-mesh?activeTab=versions">npm</a>
+        <a href="./llms.txt">llms.txt</a>
+      </nav>
+
+      <pre><code>npm install @three.ez/instanced-mesh@beta three@0.187</code></pre>
+
+      <ul>
+        <li><strong>Per-instance culling</strong>Linear or through a dynamic BVH, for every camera and shadow pass.</li>
+        <li><strong>Stable IDs</strong>Add and remove instances at any time; buffers grow on their own.</li>
+        <li><strong>LOD and shadow LOD</strong>A geometry per instance, by distance or screen size.</li>
+        <li><strong>Baked animation</strong>Skeletal clips played on the GPU, no upload per frame.</li>
+        <li><strong>Per-instance data</strong>Color, opacity, visibility, uniforms, morph weights, poses.</li>
+        <li><strong>Every backend</strong><code>WebGLRenderer</code>, native WebGPU and its WebGL2 fallback.</li>
+      </ul>
+
+      <footer>
+        Using <code>0.3.x</code>? Its documentation is in the <a href="./legacy/">legacy docs</a>; to upgrade, see <a href="https://github.com/agargaro/instanced-mesh/blob/webgpu/BREAKING-CHANGES.md">breaking changes</a>.
+        · <a href="https://github.com/agargaro/instanced-mesh">GitHub</a> · <a href="https://discord.gg/MVTwrdX3JM">Discord</a> · MIT license
+      </footer>
+    </main>
+  </body>
+</html>

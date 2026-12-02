@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Dispose and reuse</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Dispose and reuse</h1>
+      <p>20,000 colored icosahedrons with a low-detail LOD level beyond 80 units. <code>dispose()</code> frees the GPU resources of the mesh and of its levels and keeps its CPU data: hide the mesh and dispose it to see the renderer memory drop, show it again to see it drawn as before.</p>
+      <p>Recolor while disposed: the change is uploaded with the recreated resources. <em>Create and dispose every frame</em> builds and disposes a second mesh each frame; the memory counters must stay flat.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

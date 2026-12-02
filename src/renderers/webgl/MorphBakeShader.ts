@@ -1,0 +1,206 @@
+import type { WebGLProgramParametersWithUniforms } from 'three';
+import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
+import type { MorphBakeUniforms, MorphUniforms } from './DrawScope.js';
+import { drawIdAttributeName } from './GLDrawIndices.js';
+import { playbackDeclaration } from './PlaybackShader.js';
+
+/** @internal Captured morph weights. */
+export const morphsUniformName = 'ezim2Morphs';
+/** @internal */
+export const morphFramesUniformName = 'ezim2MorphFrames';
+/** @internal */
+export const morphRecordsUniformName = 'ezim2MorphRecords';
+/** @internal Texel 0: clock and texels per frame of the drawn geometry. */
+export const morphConstantsUniformName = 'ezim2MorphConstants';
+
+interface BakedChunk {
+  readonly include: string;
+  readonly define: string;
+  readonly base: string;
+  readonly shape: string;
+}
+
+const morphInstance = '#include <morphinstance_vertex>';
+const positionChunk: BakedChunk = {
+  include: '#include <morphtarget_vertex>',
+  define: 'USE_MORPHTARGETS',
+  base: `
+  transformed *= morphTargetBaseInfluence;`,
+  shape: `
+  transformed += ezim2MorphPosition;`
+};
+const normalChunk: BakedChunk = {
+  include: '#include <morphnormal_vertex>',
+  define: 'USE_MORPHNORMALS',
+  base: `
+  objectNormal *= morphTargetBaseInfluence;`,
+  shape: `
+  objectNormal += ezim2MorphNormal;`
+};
+const colorChunk: BakedChunk = {
+  include: '#include <morphcolor_vertex>',
+  define: 'USE_MORPHCOLORS',
+  base: `
+  #if defined( USE_COLOR_ALPHA )
+  vColor *= morphTargetBaseInfluence;
+  #elif defined( USE_COLOR )
+  vColor.rgb *= morphTargetBaseInfluence;
+  #endif`,
+  shape: `
+  #if defined( USE_COLOR_ALPHA )
+  vColor += ezim2MorphColor;
+  #elif defined( USE_COLOR )
+  vColor.rgb += ezim2MorphColor.rgb;
+  #endif`
+};
+/** Shape of the drawn vertex summed over the playback rows, and the weight of the rows showing captured weights. */
+const bakedGlobals = `uniform highp sampler2D ${morphFramesUniformName};
+uniform highp sampler2D ${morphRecordsUniformName};
+uniform highp sampler2D ${morphConstantsUniformName};
+vec3 ezim2MorphPosition;
+vec3 ezim2MorphNormal;
+vec4 ezim2MorphColor;
+float ezim2MorphCaptured;
+`;
+const frameDeclaration = `vec4 ezim2MorphFrame( int texel ) {
+  return texelFetch( ${morphFramesUniformName}, ivec2( texel & ${String(bakeTextureWidth - 1)}, texel >> ${String(bakeTextureShift)} ), 0 );
+}
+`;
+/** Resets the shape, the base influence and the captured weight. */
+const resetMain = `
+  morphTargetBaseInfluence = 0.0;
+  ezim2MorphPosition = vec3( 0.0 );
+  ezim2MorphNormal = vec3( 0.0 );
+  ezim2MorphColor = vec4( 0.0 );
+  ezim2MorphCaptured = 0.0;`;
+const recordsMain = `
+    vec4 constants = texelFetch( ${morphConstantsUniformName}, ivec2( 0, 0 ), 0 );
+    int width = textureSize( ${morphRecordsUniformName}, 0 ).x;
+    int first = int( ${drawIdAttributeName} ) * RECORD_TEXELS;
+    ivec2 texel = ivec2( first % width, first / width );`;
+const currentRow = `ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel, 0 ), constants.x, constants.y, ROW_WEIGHT );`;
+const fadeRows = `
+    vec4 fadeRow = texelFetch( ${morphRecordsUniformName}, texel + ivec2( 2, 0 ), 0 );
+    float fade = clamp( constants.x * fadeRow.x + fadeRow.y, 0.0, 1.0 );
+    ${currentRow.replace('ROW_WEIGHT', 'fade')}
+    if ( fade < 1.0 ) ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel + ivec2( 1, 0 ), 0 ), constants.x, constants.y, 1.0 - fade );`;
+
+const rowTemplate = `void ezim2MorphRow( vec4 row, float clock, float frameTexels, float rowWeight ) {
+  bool baked;
+  int first;
+  int second;
+  float weight;
+  ezim2MorphPlayback( row, clock, frameTexels, baked, first, second, weight );
+  if ( ! baked ) {
+    ezim2MorphCaptured += rowWeight;
+    return;
+  }
+  int vertexTexel = gl_VertexID * $STRIDE;
+  vec4 position = ezim2MorphRead( first, second, weight, vertexTexel );
+  morphTargetBaseInfluence += $BASE * rowWeight;
+  ezim2MorphPosition += position.xyz * rowWeight;$SUMS
+}
+`;
+const normalSum = `
+  ezim2MorphNormal += ezim2MorphRead( first, second, weight, vertexTexel + 1 ).xyz * rowWeight;`;
+const colorSum = `
+  ezim2MorphColor += ezim2MorphRead( first, second, weight, vertexTexel + $COLOR_SLOT ) * rowWeight;`;
+const noCapturedWeightsMain = `
+  morphTargetBaseInfluence += ezim2MorphCaptured;`;
+const capturedWeightsMain = `
+  if ( ezim2MorphCaptured > 0.0 ) {
+    int width = textureSize( ${morphsUniformName}, 0 ).x;
+    int first = int( ${drawIdAttributeName} ) * $TEXELS;
+    vec4 weights = vec4( 0.0 );
+    float sum = 0.0;
+    for ( int i = 0; i < MORPHTARGETS_COUNT; i ++ ) {
+      float weight = 0.0;
+      if ( i < $WEIGHT_COUNT ) {
+        if ( ( i & 3 ) == 0 ) {
+          int texel = first + ( i >> 2 );
+          weights = texelFetch( ${morphsUniformName}, ivec2( texel % width, texel / width ), 0 );
+        }
+        weight = weights[ i & 3 ];
+      }
+      morphTargetInfluences[ i ] = weight * ezim2MorphCaptured;
+      sum += weight;
+    }
+    morphTargetBaseInfluence += ezim2MorphCaptured * $BASE;
+  }`;
+
+/** @internal Adds the shared uniforms of the vertex frames, the playback records and the constants of the draw to a program. */
+export function addMorphBakeUniforms(uniforms: WebGLProgramParametersWithUniforms['uniforms'], bake: MorphBakeUniforms): void {
+  uniforms[morphFramesUniformName] = bake.frames;
+  uniforms[morphRecordsUniformName] = bake.records;
+  uniforms[morphConstantsUniformName] = bake.constants;
+}
+
+/** @internal Replaces `morphinstance_vertex` with the baked shape of the drawn instance; captured weights still go through the stock chunks. */
+export function replaceBakedMorphChunks(vertexShader: string, morph: MorphUniforms | null, bake: MorphBakeUniforms): string {
+  const weightsStored = morph !== null;
+
+  return vertexShader.replace(morphInstance, bakedMorphInstance(morph, bake))
+    .replace(positionChunk.include, bakedChunk(positionChunk, weightsStored))
+    .replace(normalChunk.include, bakedChunk(normalChunk, weightsStored))
+    .replace(colorChunk.include, bakedChunk(colorChunk, weightsStored));
+}
+
+function bakedChunk(chunk: BakedChunk, weightsStored: boolean): string {
+  const weighted = `
+  if ( ezim2MorphCaptured > 0.0 ) {
+    ${chunk.include}
+  } else {${chunk.base}
+  }`;
+
+  return `#ifdef ${chunk.define}${weightsStored ? weighted : chunk.base}${chunk.shape}
+#endif`;
+}
+
+/** @internal */
+export function bakedMorphDeclarations(bake: MorphBakeUniforms): string {
+  const playback = playbackDeclaration('ezim2MorphPlayback', ', float frameTexels', 'frameTexels', 'int( frameTexels )', bake.interpolateFrames);
+
+  return `${bakedGlobals}#ifdef USE_MORPHTARGETS
+float morphTargetInfluences[ MORPHTARGETS_COUNT ];
+float morphTargetBaseInfluence;
+${playback}${frameDeclaration}${readDeclaration(bake.interpolateFrames)}${rowDeclaration(bake)}#endif
+`;
+}
+
+function readDeclaration(interpolate: boolean): string {
+  const value = interpolate
+    ? 'mix( ezim2MorphFrame( first + texel ), ezim2MorphFrame( second + texel ), weight )'
+    : 'ezim2MorphFrame( first + texel )';
+
+  return `vec4 ezim2MorphRead( int first, int second, float weight, int texel ) {
+  return ${value};
+}
+`;
+}
+
+function rowDeclaration(bake: MorphBakeUniforms): string {
+  const stride = 1 + (bake.normals ? 1 : 0) + (bake.colors ? 1 : 0);
+  const normal = bake.normals ? normalSum : '';
+  const color = bake.colors ? colorSum.replace('$COLOR_SLOT', String(stride - 1)) : '';
+
+  return rowTemplate.replace('$STRIDE', String(stride)).replace('$BASE', bake.relative ? '1.0' : '( 1.0 - position.w )')
+    .replace('$SUMS', normal + color);
+}
+
+function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms): string {
+  const singleRow = `
+    ${currentRow.replace('ROW_WEIGHT', '1.0')}`;
+  const rows = bake.recordTexels === 1 ? singleRow : fadeRows;
+
+  return `#ifdef USE_MORPHTARGETS${resetMain}
+  {${recordsMain.replace('RECORD_TEXELS', String(bake.recordTexels))}${rows}
+  }${capturedMain(morph, bake.relative)}
+#endif`;
+}
+
+function capturedMain(morph: MorphUniforms | null, relative: boolean): string {
+  if (morph === null) return noCapturedWeightsMain;
+
+  return capturedWeightsMain.replace('$TEXELS', String(morph.texels)).replace('$WEIGHT_COUNT', String(morph.texels * 4))
+    .replace('$BASE', relative ? '1.0' : '( 1.0 - sum )');
+}

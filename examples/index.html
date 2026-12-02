@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Examples</title>
+    <link rel="icon" href="data:,">
+    <style>
+      body { margin: 0; background: #101820; color: #edf5fa; font: 15px system-ui, sans-serif; }
+      main { max-width: 1080px; margin: 0 auto; padding: 32px 16px 48px; }
+      h1 { font-size: 26px; margin: 0 0 8px; }
+      h2 { font-size: 15px; margin: 32px 0 12px; color: #a5b7c4; text-transform: uppercase; letter-spacing: 0.06em; }
+      p { color: #b1c3d0; line-height: 1.5; margin: 0; }
+      code { color: #edf5fa; }
+      ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
+      li { padding: 16px; border: 1px solid #344552; border-radius: 12px; background: #16222c; display: flex; flex-direction: column; gap: 8px; }
+      li > a { color: #edf5fa; font-weight: 600; font-size: 16px; text-decoration: none; }
+      li > a:hover { color: #62d6bb; }
+      li p { font-size: 14px; flex: 1; }
+      nav { display: flex; gap: 6px; flex-wrap: wrap; }
+      nav a { font-size: 12px; padding: 3px 8px; border: 1px solid #526879; border-radius: 6px; color: #b1c3d0; text-decoration: none; }
+      nav a:hover { color: #101820; background: #62d6bb; border-color: #62d6bb; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>InstancedMesh2 examples</h1>
+      <p>Every example runs on <code>WebGLRenderer</code>, on <code>WebGPURenderer</code> (actual WebGPU, falling back to WebGL2 when WebGPU is unavailable) and on <code>WebGPURenderer</code> with <code>forceWebGL</code>. Choose the renderer below or from the menu inside each example.</p>
+
+      <h2>Getting started</h2>
+      <ul>
+        <li>
+          <a href="./basic/">Basic</a>
+          <p>Prepare the renderer, create a mesh and add instances with a callback.</p>
+          <nav><a href="./basic/?renderer=webgl">WebGL</a><a href="./basic/?renderer=webgpu">WebGPU</a><a href="./basic/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+
+      <h2>Selection</h2>
+      <ul>
+        <li>
+          <a href="./frustum-culling/">Frustum culling</a>
+          <p>Per-instance culling against the camera frustum; freeze the selection and zoom out to see it.</p>
+          <nav><a href="./frustum-culling/?renderer=webgl">WebGL</a><a href="./frustum-culling/?renderer=webgpu">WebGPU</a><a href="./frustum-culling/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./on-frustum-enter/">onFrustumEnter</a>
+          <p>A per-instance callback that skips pillars beyond a draw distance.</p>
+          <nav><a href="./on-frustum-enter/?renderer=webgl">WebGL</a><a href="./on-frustum-enter/?renderer=webgpu">WebGPU</a><a href="./on-frustum-enter/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./multiple-cameras/">Multiple cameras</a>
+          <p>One mesh rendered by a main view and a top-down map, each with its own selection.</p>
+          <nav><a href="./multiple-cameras/?renderer=webgl">WebGL</a><a href="./multiple-cameras/?renderer=webgpu">WebGPU</a><a href="./multiple-cameras/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./culling-stress/">Culling stress test</a>
+          <p>Up to two million static instances culled linearly every frame, with the culling time per frame.</p>
+          <nav><a href="./culling-stress/?renderer=webgl">WebGL</a><a href="./culling-stress/?renderer=webgpu">WebGPU</a><a href="./culling-stress/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./bvh-culling/">BVH culling</a>
+          <p>The same scene culled linearly or with <code>computeBVH()</code>, with culling, update and build times; move instances to see the margin at work.</p>
+          <nav><a href="./bvh-culling/?renderer=webgl">WebGL</a><a href="./bvh-culling/?renderer=webgpu">WebGPU</a><a href="./bvh-culling/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./sorting/">Sorting</a>
+          <p>Transparent spheres sorted by view depth with <code>sortObjects</code>; toggle sorting and per-object culling.</p>
+          <nav><a href="./sorting/?renderer=webgl">WebGL</a><a href="./sorting/?renderer=webgpu">WebGPU</a><a href="./sorting/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./visibility/">Visibility</a>
+          <p>A wave hides and shows instances with <code>setVisibilityAt</code>, keeping their data.</p>
+          <nav><a href="./visibility/?renderer=webgl">WebGL</a><a href="./visibility/?renderer=webgpu">WebGPU</a><a href="./visibility/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+
+      <h2>Transforms, entities and colors</h2>
+      <ul>
+        <li>
+          <a href="./create-entities/">Persistent entities</a>
+          <p>50,000 spheres with persistent entities and custom <code>userData</code>, moved by <code>updateInstancesPosition</code>.</p>
+          <nav><a href="./create-entities/?renderer=webgl">WebGL</a><a href="./create-entities/?renderer=webgpu">WebGPU</a><a href="./create-entities/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./moving-instances/">Moving instances</a>
+          <p>50,000 lit octahedrons drifting under a camera spotlight, animated with <code>updateMatrixPosition</code>.</p>
+          <nav><a href="./moving-instances/?renderer=webgl">WebGL</a><a href="./moving-instances/?renderer=webgpu">WebGPU</a><a href="./moving-instances/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./tween/">Tween</a>
+          <p>Entities with Euler rotations tween rotation, position and color.</p>
+          <nav><a href="./tween/?renderer=webgl">WebGL</a><a href="./tween/?renderer=webgpu">WebGPU</a><a href="./tween/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./colors/">Colors</a>
+          <p>65,536 tiles recolored a band at a time, uploading only the changed rows.</p>
+          <nav><a href="./colors/?renderer=webgl">WebGL</a><a href="./colors/?renderer=webgpu">WebGPU</a><a href="./colors/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./partial-update/">Partial updates</a>
+          <p>Up to a million tiles with contiguous, clustered, sparse or random IDs updated per frame; switch <code>partialUpdate</code>, see the chosen upload (range or scatter) and check previous-frame matrices in a velocity view.</p>
+          <nav><a href="./partial-update/?renderer=webgl">WebGL</a><a href="./partial-update/?renderer=webgpu">WebGPU</a><a href="./partial-update/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+
+      <h2>Level of detail</h2>
+      <ul>
+        <li>
+          <a href="./lod/">LOD by screen size</a>
+          <p>400,000 spheres with four levels chosen by screen size; hover to recolor through BVH raycasting.</p>
+          <nav><a href="./lod/?renderer=webgl">WebGL</a><a href="./lod/?renderer=webgpu">WebGPU</a><a href="./lod/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./lod/?camera=orthographic">LOD with an orthographic camera</a>
+          <p>The same spheres seen from above: the orthographic zoom changes the levels.</p>
+          <nav><a href="./lod/?camera=orthographic&amp;renderer=webgl">WebGL</a><a href="./lod/?camera=orthographic&amp;renderer=webgpu">WebGPU</a><a href="./lod/?camera=orthographic&amp;renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./shadow-lod/">Shadow LOD</a>
+          <p>Multi-material pillars turning into spheres, with separate shadow levels: cone, torus knot and torus.</p>
+          <nav><a href="./shadow-lod/?renderer=webgl">WebGL</a><a href="./shadow-lod/?renderer=webgpu">WebGPU</a><a href="./shadow-lod/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./skeleton/">Skeletal animation</a>
+          <p>5,000 animated soldiers sharing one skeleton, with LOD levels, reduced animation for far levels and distance-based update rates.</p>
+          <nav><a href="./skeleton/?renderer=webgl">WebGL</a><a href="./skeleton/?renderer=webgpu">WebGPU</a><a href="./skeleton/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./baked-armies/">Baked animation armies</a>
+          <p>Two armies of Imps and Puglins fighting to the last in a wooded valley, built for phones: baked clips with deaths, scattered armies charging, screen-size LOD, blob shadows, no post-processing.</p>
+          <nav><a href="./baked-armies/?renderer=webgl">WebGL</a><a href="./baked-armies/?renderer=webgpu">WebGPU</a><a href="./baked-armies/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./lod-calibration/">LOD calibration</a>
+          <p>Add levels to a model (a monster or your own <code>.glb</code>), simplify each with <code>@three.ez/simplify-geometry</code>, set its screen-size threshold from the view or a pixel error, and export the values as JSON.</p>
+          <nav><a href="./lod-calibration/?renderer=webgl">WebGL</a><a href="./lod-calibration/?renderer=webgpu">WebGPU</a><a href="./lod-calibration/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./morph/">Morph targets</a>
+          <p>1,024 horses galloping with their own phase: the gallop of morph targets baked once by <code>MorphAnimationBake</code>.</p>
+          <nav><a href="./morph/?renderer=webgl">WebGL</a><a href="./morph/?renderer=webgpu">WebGPU</a><a href="./morph/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./flag-field/">Flags in the wind</a>
+          <p>10,000 flags play a cloth simulated once at load, baked by <code>MorphAnimationBake</code> into vertex animation textures.</p>
+          <nav><a href="./flag-field/?renderer=webgl">WebGL</a><a href="./flag-field/?renderer=webgpu">WebGPU</a><a href="./flag-field/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./shadow-impostor/">Shadow impostors</a>
+          <p>Multi-material trees casting the shadow of a box, a shadow-only level.</p>
+          <nav><a href="./shadow-impostor/?renderer=webgl">WebGL</a><a href="./shadow-impostor/?renderer=webgpu">WebGPU</a><a href="./shadow-impostor/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./trees/">A million trees</a>
+          <p>Trees becoming pyramid impostors beyond 1,000 units, with tree and impostor shadow levels and a sun following the camera.</p>
+          <nav><a href="./trees/?renderer=webgl">WebGL</a><a href="./trees/?renderer=webgpu">WebGPU</a><a href="./trees/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+
+      <h2>Lifecycle</h2>
+      <ul>
+        <li>
+          <a href="./remove-instance/">Remove an instance</a>
+          <p>Remove single entities and keep the IDs of the survivors.</p>
+          <nav><a href="./remove-instance/?renderer=webgl">WebGL</a><a href="./remove-instance/?renderer=webgpu">WebGPU</a><a href="./remove-instance/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./remove-instances/">Remove and reuse</a>
+          <p>Remove ranges of IDs and watch <code>addInstances</code> reuse them before growing.</p>
+          <nav><a href="./remove-instances/?renderer=webgl">WebGL</a><a href="./remove-instances/?renderer=webgpu">WebGPU</a><a href="./remove-instances/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./growth/">Growth</a>
+          <p>Add instances every frame up to two million, clear them or shrink the capacity.</p>
+          <nav><a href="./growth/?renderer=webgl">WebGL</a><a href="./growth/?renderer=webgpu">WebGPU</a><a href="./growth/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./dispose/">Dispose and reuse</a>
+          <p>Free the GPU resources of a mesh and its LOD level, draw it again, and create and dispose a mesh every frame with flat renderer memory.</p>
+          <nav><a href="./dispose/?renderer=webgl">WebGL</a><a href="./dispose/?renderer=webgpu">WebGPU</a><a href="./dispose/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+
+      <h2>Materials and passes</h2>
+      <ul>
+        <li>
+          <a href="./multimaterial/">Multi-material</a>
+          <p>100,000 boxes drawn with one material per geometry group.</p>
+          <nav><a href="./multimaterial/?renderer=webgl">WebGL</a><a href="./multimaterial/?renderer=webgpu">WebGPU</a><a href="./multimaterial/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./multimaterial-tree/">Multi-material trees</a>
+          <p>A merged pine geometry with a trunk and a foliage material, tinted per instance, with a low-poly level of detail.</p>
+          <nav><a href="./multimaterial-tree/?renderer=webgl">WebGL</a><a href="./multimaterial-tree/?renderer=webgpu">WebGPU</a><a href="./multimaterial-tree/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./override-material/">Override material</a>
+          <p><code>scene.overrideMaterial</code> toggled while the meshes grow, next to ordinary meshes.</p>
+          <nav><a href="./override-material/?renderer=webgl">WebGL</a><a href="./override-material/?renderer=webgpu">WebGPU</a><a href="./override-material/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./shadows/">Shadows</a>
+          <p>200,000 trees casting and receiving shadows from a moving sun.</p>
+          <nav><a href="./shadows/?renderer=webgl">WebGL</a><a href="./shadows/?renderer=webgpu">WebGPU</a><a href="./shadows/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./uniforms/">Per-instance uniforms</a>
+          <p><code>metalness</code>, <code>roughness</code> and <code>emissive</code> per instance on one <code>MeshStandardMaterial</code>.</p>
+          <nav><a href="./uniforms/?renderer=webgl">WebGL</a><a href="./uniforms/?renderer=webgpu">WebGPU</a><a href="./uniforms/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./custom-material/">Per-instance atlas tiles</a>
+          <p>A <code>vec2</code> uniform picks a texture-atlas tile per box, with a custom material on each backend.</p>
+          <nav><a href="./custom-material/?renderer=webgl">WebGL</a><a href="./custom-material/?renderer=webgpu">WebGPU</a><a href="./custom-material/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+        <li>
+          <a href="./custom-material-texture-array/">Per-instance texture layers</a>
+          <p>A <code>float</code> uniform picks a texture-array layer per sphere.</p>
+          <nav><a href="./custom-material-texture-array/?renderer=webgl">WebGL</a><a href="./custom-material-texture-array/?renderer=webgpu">WebGPU</a><a href="./custom-material-texture-array/?renderer=fallback">forceWebGL</a></nav>
+        </li>
+      </ul>
+    </main>
+  </body>
+</html>

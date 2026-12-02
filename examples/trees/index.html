@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Trees</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>A million trees</h1>
+      <p>Up to 1,000,000 trees on a 20 km terrain. Beyond 1,000 units a tree becomes a four-sided pyramid impostor (<code>addLOD</code>). Shadows draw the tree up to 200 units and the impostor beyond (<code>addShadowLOD</code>), chosen by the distance from the main camera while the sun follows it.</p>
+      <p>Click a tree to hide it: raycasting uses the BVH. Raise the camera far plane to draw more impostors.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

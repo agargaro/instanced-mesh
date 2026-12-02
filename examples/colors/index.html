@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Colors</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Colors</h1>
+      <p>65,536 tiles colored with <code>setColorAt</code>. Each frame rewrites only a band of rows: dirty tracking uploads just the changed part of the color buffer, while the untouched matrices are never uploaded again.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

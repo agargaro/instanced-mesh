@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Sorting</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Sorting</h1>
+      <p>20,000 transparent spheres sorted by view depth with <code>sortObjects</code>: back-to-front for transparent materials, front-to-back for opaque ones. Uncheck it to see the blending errors of unsorted draws.</p>
+      <p>The built-in sort is a radix sort, so there is no <code>customSort</code> or <code>createRadixSort</code>. Shadow passes never sort.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

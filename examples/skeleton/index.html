@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Skeletal animation</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Skeletal animation</h1>
+      <p>Thousands of soldiers share one skeleton (the three.js Soldier model, loaded from threejs.org). <code>initSkeleton</code> stores one pose per instance; each visible soldier captures its pose with <code>setBonesAt</code> in <code>onFrustumEnter</code>, less often when far from the camera.</p>
+      <p>Four simplified LOD levels (meshoptimizer) share the poses; beyond level 0 a second mixer plays the clip without hands and feet, which are excluded from the capture. <code>computeSkinBoundingBoxFromClips</code> declares the poses of the clip for culling.</p>
+      <p>Add <code>?count=1000</code> to change the number of soldiers.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

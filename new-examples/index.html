@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Examples</title>
+    <link rel="icon" href="data:,">
+    <style>
+      body { margin: 0; background: #101820; color: #edf5fa; font: 15px/1.5 system-ui, sans-serif; }
+      main { max-width: 1180px; margin: 0 auto; padding: 40px 20px 64px; }
+      header { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px 32px; }
+      h1 { margin: 0 0 6px; font-size: 28px; }
+      header p { max-width: 640px; margin: 0; color: #b1c3d0; }
+      code { color: #edf5fa; font-size: 13px; }
+      a { color: #62d6bb; }
+      .renderers { display: flex; align-items: center; gap: 4px; padding: 4px; border: 1px solid #344552; border-radius: 10px; background: #16222c; }
+      .renderers span { padding: 0 8px; color: #8fa5b5; font-size: 13px; }
+      .renderers button { padding: 5px 10px; border: 0; border-radius: 7px; background: none; color: #b1c3d0; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+      .renderers button:hover { color: #edf5fa; }
+      .renderers button[aria-pressed="true"] { background: #62d6bb; color: #101820; }
+      h2 { margin: 40px 0 14px; color: #8fa5b5; font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+      ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+      li a { display: flex; flex-direction: column; height: 100%; overflow: hidden; border: 1px solid #263b49; border-radius: 12px; background: #16222c; color: inherit; text-decoration: none; transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s; }
+      li a:hover, li a:focus-visible { transform: translateY(-3px); border-color: #62d6bb; box-shadow: 0 10px 30px #0008; outline: none; }
+      li img { display: block; width: 100%; aspect-ratio: 16 / 10; object-fit: cover; background: linear-gradient(135deg, #1c2c3d, #0e1820); }
+      li h3 { margin: 12px 14px 4px; font-size: 16px; }
+      li p { margin: 0 14px 14px; color: #b1c3d0; font-size: 13.5px; }
+      footer { margin-top: 48px; color: #8fa5b5; font-size: 13px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <h1>InstancedMesh2 examples</h1>
+          <p>One feature per example, with its InstancedMesh2 code a click away. Each one runs on <code>WebGPURenderer</code>, on its WebGL2 fallback and on <code>WebGLRenderer</code>.</p>
+        </div>
+        <div class="renderers" role="group" aria-label="Renderer">
+          <span>Renderer</span>
+          <button type="button" data-renderer="webgpu">WebGPU</button>
+          <button type="button" data-renderer="fallback">forceWebGL</button>
+          <button type="button" data-renderer="webgl">WebGL</button>
+        </div>
+      </header>
+
+      <h2>Instances</h2>
+      <ul>
+        <li><a href="./lifecycle/"><img src="./lifecycle/thumbnail.jpg" alt="" loading="lazy"><h3>Add and remove</h3><p>A fountain adds balls and removes them when they land: freed IDs are reused, the capacity grows only when needed.</p></a></li>
+        <li><a href="./entities/"><img src="./entities/thumbnail.jpg" alt="" loading="lazy"><h3>Moving instances</h3><p>A wave of boxes updated three ways, with the CPU time of each: persistent entities, a callback with one reused entity, matrices.</p></a></li>
+        <li><a href="./visibility-opacity/"><img src="./visibility-opacity/thumbnail.jpg" alt="" loading="lazy"><h3>Visibility and opacity</h3><p>A wisp walks through a forest: trees in its way dither out, and felled trees are hidden until they grow back.</p></a></li>
+        <li><a href="./raycasting/"><img src="./raycasting/thumbnail.jpg" alt="" loading="lazy"><h3>Raycasting</h3><p>Hover a cloud of cubes to highlight the one the ray hits, click to remove it; compare the raycast time with and without a BVH.</p></a></li>
+        <li><a href="./conversion/"><img src="./conversion/thumbnail.jpg" alt="" loading="lazy"><h3>Conversion</h3><p>An InstancedMesh you already have becomes an InstancedMesh2 in one call: from then on only the imps in view are drawn.</p></a></li>
+      </ul>
+
+      <h2>Culling and levels of detail</h2>
+      <ul>
+        <li><a href="./frustum-culling/"><img src="./frustum-culling/thumbnail.jpg" alt="" loading="lazy"><h3>Frustum culling</h3><p>A forest where only the trees inside the camera frustum are drawn, with a map of the selection.</p></a></li>
+        <li><a href="./on-frustum-enter/"><img src="./on-frustum-enter/thumbnail.jpg" alt="" loading="lazy"><h3>onFrustumEnter</h3><p>A callback decides which instances in view are drawn: only the crystals near a wandering lantern.</p></a></li>
+        <li><a href="./bvh/"><img src="./bvh/thumbnail.jpg" alt="" loading="lazy"><h3>Dynamic BVH</h3><p>A ring of rocks, some in orbit: every move updates the BVH, whose boxes follow them. Compare update and render time with and without it.</p></a></li>
+        <li><a href="./lod/"><img src="./lod/thumbnail.jpg" alt="" loading="lazy"><h3>Level of detail</h3><p>An army of imps with simpler geometries and a cheaper material far away, generated in the browser; color them by level.</p></a></li>
+        <li><a href="./shadow-lod/"><img src="./shadow-lod/thumbnail.jpg" alt="" loading="lazy"><h3>Shadow LOD</h3><p>A lantern procession climbs a hill village at night: every lantern is a point light with six shadow passes, which draw simple proxies of the houses.</p></a></li>
+      </ul>
+
+      <h2>Materials and data</h2>
+      <ul>
+        <li><a href="./uniforms/"><img src="./uniforms/thumbnail.jpg" alt="" loading="lazy"><h3>Per-instance uniforms</h3><p>A grid of spheres, each with its own metalness, roughness and emissive, through uniforms named as material properties: no shader code.</p></a></li>
+        <li><a href="./custom-material/"><img src="./custom-material/thumbnail.jpg" alt="" loading="lazy"><h3>Custom material</h3><p>Pillars filled with light by a shader of your own, which reads per-instance uniforms: GLSL on WebGLRenderer, TSL on WebGPURenderer.</p></a></li>
+        <li><a href="./multi-material/"><img src="./multi-material/thumbnail.jpg" alt="" loading="lazy"><h3>Multi-material</h3><p>A forest of trees made of two groups, trunk and crown, drawn with an array of two materials: change the season of every crown at once.</p></a></li>
+        <li><a href="./morph/"><img src="./morph/thumbnail.jpg" alt="" loading="lazy"><h3>Morph targets</h3><p>Cubes with two morph targets, sphere and twist, each with its own weights written every frame: a wave turns them into spheres.</p></a></li>
+        <li><a href="./sorting/"><img src="./sorting/thumbnail.jpg" alt="" loading="lazy"><h3>Sorting</h3><p>Transparent glass spheres drawn back to front; turn sorting off to see the blending errors.</p></a></li>
+        <li><a href="./partial-updates/"><img src="./partial-updates/thumbnail.jpg" alt="" loading="lazy"><h3>Partial updates</h3><p>Paint a floor of 262,144 tiles while random ones change color: only the changed tiles are uploaded, or the whole buffer without partial updates.</p></a></li>
+      </ul>
+
+      <h2>Animation</h2>
+      <ul>
+        <li><a href="./skinning/"><img src="./skinning/thumbnail.jpg" alt="" loading="lazy"><h3>Skinning</h3><p>Imps with one animation mixer each turn their heads toward the pointer: per-instance poses computed on the CPU.</p></a></li>
+        <li><a href="./baked-animation/"><img src="./baked-animation/thumbnail.jpg" alt="" loading="lazy"><h3>Baked animation</h3><p>A crowd of imps, each playing its own clip from a texture baked once; switch everyone to a new clip with a crossfade.</p></a></li>
+        <li><a href="./animated-lod/"><img src="./animated-lod/thumbnail.jpg" alt="" loading="lazy"><h3>Animated LOD</h3><p>A baked crowd with simplified levels: far imps evaluate fewer bones per vertex and read the nearest baked frame.</p></a></li>
+      </ul>
+
+      <footer>Models and animations by <a href="https://quaternius.com" target="_blank" rel="noopener">Quaternius</a> (CC0).</footer>
+    </main>
+    <script>
+      // The renderer chosen here opens every example; the examples offer the others in their panel.
+      const key = 'instanced-mesh2-examples:renderer';
+      const buttons = document.querySelectorAll('.renderers button');
+      const links = document.querySelectorAll('li a');
+
+      function select(renderer) {
+        for (const button of buttons) button.setAttribute('aria-pressed', String(button.dataset.renderer === renderer));
+        for (const link of links) {
+          const url = new URL(link.getAttribute('href'), location.href);
+          if (renderer === 'webgpu') url.searchParams.delete('renderer');
+          else url.searchParams.set('renderer', renderer);
+          link.href = url.href;
+        }
+        try {
+          localStorage.setItem(key, renderer);
+        } catch {
+          // Storage unavailable: the choice lasts until the page is left.
+        }
+      }
+
+      for (const button of buttons) button.addEventListener('click', () => select(button.dataset.renderer));
+      let saved = 'webgpu';
+      try {
+        saved = localStorage.getItem(key) ?? 'webgpu';
+      } catch {
+        // Storage unavailable: WebGPU by default.
+      }
+      select(saved);
+    </script>
+  </body>
+</html>

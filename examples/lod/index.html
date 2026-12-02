@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · LOD</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>LOD by screen size</h1>
+      <p>400,000 spheres with four levels of detail. The mesh is level 0; <code>addLOD</code> adds coarser spheres used when an instance covers less of the view height (created with <code>useDistanceForLOD: false</code>). Hover the spheres to recolor them: raycasting uses the BVH.</p>
+      <p>Add <code>?camera=orthographic</code> for a top-down orthographic camera: zoom changes the levels. Color the levels to see the thresholds, and add hysteresis to keep instances on their level near a threshold.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

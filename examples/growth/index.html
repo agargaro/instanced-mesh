@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Growth</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Growth</h1>
+      <p>Starts empty and adds instances every frame. Capacity grows automatically up to <code>maxCapacity</code> (2,000,000, which keeps the matrices within the default WebGPU storage-buffer binding limit) and the GPU buffers follow without losing data. <code>resizeCapacity</code> shrinks it back to the occupied IDs.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Shadow LOD</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Shadow LOD</h1>
+      <p>200,000 pillars with one material per geometry group (stone side, teal caps) become spheres beyond 100 units (<code>addLOD</code>). Shadows use their own levels (<code>addShadowLOD</code>): a cone, then a torus knot beyond 80 units and a torus beyond 110.</p>
+      <p>Shadow levels are chosen by the distance from the main camera, not from the light, so the shadow of an instance does not depend on the shadow camera. Shadow-only meshes draw with the mesh material and are never drawn in the main pass.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

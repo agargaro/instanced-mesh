@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "*.config.ts",
+    "scripts/**/*.ts",
+    "tests/unit/**/*.ts",
+    "benchmarks/**/*.ts",
+    "src/install/ThreeInternals.ts"
+  ],
+  "exclude": [
+    "benchmarks/results"
+  ]
+}

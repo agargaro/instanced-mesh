@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · BVH culling</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>BVH culling</h1>
+      <p>The same scene culled in two ways: the linear test of every instance's bounding sphere, or a BVH built with <code>computeBVH()</code> that discards whole branches outside the frustum. Switch the method while the camera turns and compare the culling time per frame.</p>
+      <p>With a BVH every matrix write also moves the instance in the tree. Move some instances: a margin larger than their movement keeps them in place, a margin of 0 relocates them at every frame. <code>accurateCulling</code> ignores the margin when culling.</p>
+      <p>The BVH tests boxes and the linear path spheres, so the drawn counts differ slightly.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Baked animation armies</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+    <style>
+      body:not(.debug) > div, body:not(.debug) .panel > :is(.back, h1, p:not(.status)) { display: none !important; }
+      body:not(.debug) .panel { width: auto; }
+      .panel .repo { display: block; font-weight: 600; text-decoration: none; }
+      body:not(.debug) .panel label { margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Baked animation armies</h1>
+      <a class="repo" href="https://github.com/agargaro/instanced-mesh">GitHub · agargaro/instanced-mesh</a>
+      <p>Two armies, red Imps and blue Puglins, stand scattered over a valley. They charge front first, sprint at the nearest enemy and clash in a melee where the front bends and breaks: the first wound makes a monster reel, the second kills it. Corpses sink into the ground after a few seconds; when one army is gone, the survivors dance and a new battle starts.</p>
+      <p>Every monster plays clips baked once per type with <code>SkeletalAnimationBake</code>, so animation costs no CPU per frame: only moving monsters write their matrices. Screen-size LOD levels that also skin for less: <code>reduceSkinInfluences</code> keeps fewer bones per vertex on far levels within a pixel of error, the smallest levels read the nearest baked frame (<code>interpolateFrames: false</code>), and the faded-out clip is read only while a crossfade runs. A tint per monster (<code>setColorAt</code>), and pine woods as one instanced mesh culled with a BVH.</p>
+      <p>Built for phones: Lambert materials with a rim light, blob shadows instead of shadow maps, no post-processing; 4,000 monsters on touch devices, 10,000 otherwise (<code>?count=</code>). Drag to pan, pinch or scroll to zoom; left alone, the camera orbits and follows the fight. Without <code>?debug=true</code> only the renderer picker shows. Models and animations by <a href="https://quaternius.com">Quaternius</a> (CC0).</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

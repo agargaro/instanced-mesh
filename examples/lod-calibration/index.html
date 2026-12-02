@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · LOD calibration</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+    <style>
+      .hud { position: absolute; left: 16px; bottom: 64px; margin: 0; padding: 10px 12px; border: 1px solid #344552; border-radius: 10px; background: #101820e0; color: #edf5fa; font: 12px/1.5 ui-monospace, monospace; white-space: pre-wrap; max-width: min(520px, calc(100vw - 64px)); pointer-events: none; }
+      .export { width: min(640px, calc(100vw - 48px)); padding: 16px; border: 1px solid #344552; border-radius: 12px; background: #16222c; color: #edf5fa; }
+      .export::backdrop { background: #0008; }
+      .export textarea { box-sizing: border-box; width: 100%; height: min(60vh, 480px); padding: 8px; border: 1px solid #344552; border-radius: 8px; background: #101820; color: #edf5fa; font: 12px ui-monospace, monospace; resize: vertical; }
+      .export div { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
+      .export button { padding: 6px 14px; border: 1px solid #526879; border-radius: 6px; background: #263b49; color: #edf5fa; font: inherit; cursor: pointer; }
+      .export button:hover { background: #62d6bb; border-color: #62d6bb; color: #101820; }
+    </style>
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>LOD calibration</h1>
+      <p>Tune the levels of a model for screen-size LOD. Each level is simplified with <code>@three.ez/simplify-geometry</code> and drawn by an <code>InstancedMesh2</code> with <code>useDistanceForLOD: false</code>: zoom to see which level the library picks, hold Space to compare with the original.</p>
+      <p>Add levels with <b>＋ add LOD</b>, set each threshold from the current view or from a pixel error at a reference height, and export the values as JSON. Load your own <code>.glb</code> (or a previous export) from the menu or by dropping it on the page.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

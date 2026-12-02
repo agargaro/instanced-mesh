@@ -1,0 +1,81 @@
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: #101820; color: #edf5fa; font: 14px/1.45 system-ui, sans-serif; }
+canvas { display: block; touch-action: none; cursor: grab; }
+canvas:active { cursor: grabbing; }
+a { color: #62d6bb; }
+code { color: #edf5fa; font-size: 13px; }
+
+.panel { position: absolute; top: 16px; left: 16px; width: min(300px, calc(100vw - 64px)); padding: 16px; border: 1px solid #344552; border-radius: 12px; background: #101820e6; backdrop-filter: blur(6px); }
+.panel h1 { font-size: 18px; margin: 8px 0; }
+.panel p { margin: 8px 0; color: #b1c3d0; }
+.panel .back { font-size: 13px; text-decoration: none; }
+.panel .credit { font-size: 12px; }
+.panel .credit a { text-decoration: none; }
+.panel .renderer { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.panel label { display: flex; flex: 1; min-width: 0; align-items: center; gap: 6px; color: #b1c3d0; }
+.panel .source { display: flex; color: #b1c3d0; }
+.panel .source:hover { color: #62d6bb; }
+.panel select { flex: 1; min-width: 0; padding: 3px 6px; color: #edf5fa; background: #263b49; border: 1px solid #526879; border-radius: 6px; }
+.panel .status { margin-bottom: 0; color: #62d6bb; font-weight: 600; }
+.panel .status:empty { display: none; }
+.panel .status[data-error] { color: #ff9999; white-space: pre-wrap; }
+
+.metrics { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: #1a2833; }
+.metrics:empty { display: none; }
+.metrics dt { color: #8fa5b5; }
+.metrics dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+.minimap { position: absolute; box-sizing: border-box; border: 1px solid #526879; border-radius: 4px; box-shadow: 0 6px 24px #0008; pointer-events: none; }
+.minimap span { position: absolute; left: 0; bottom: 100%; margin-bottom: 6px; padding: 2px 8px; border-radius: 6px; background: #101820cc; color: #b1c3d0; font-size: 12px; white-space: nowrap; }
+.minimap b { color: #9be15d; font-weight: 600; }
+
+.stats { top: auto !important; bottom: 0; width: 270px; height: 48px; }
+
+.panel .settings { margin-top: 10px; }
+.panel .settings summary { width: max-content; color: #8fa5b5; font-size: 12px; cursor: pointer; list-style: none; }
+.panel .settings summary::-webkit-details-marker { display: none; }
+.panel .settings summary::before { content: '▸'; display: inline-block; width: 14px; }
+.panel .settings[open] summary::before { content: '▾'; }
+.panel .settings summary:hover { color: #62d6bb; }
+
+/* The InstancedMesh2 code of the example: a pill in the bottom right corner that opens up to the controls. */
+.code { position: absolute; right: 16px; bottom: 16px; max-width: calc(100vw - 32px); border: 1px solid #344552; border-radius: 12px; background: #101820b8; backdrop-filter: blur(8px); box-shadow: 0 8px 28px #0007; }
+.code.open { width: min(620px, calc(100vw - 32px)); }
+.code header { display: flex; align-items: center; }
+.code button { font: 600 13px/1 system-ui, sans-serif; cursor: pointer; }
+.code-toggle { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 0; background: none; color: #edf5fa; }
+.code-toggle svg { color: #62d6bb; }
+.code-toggle:hover { color: #62d6bb; }
+.code .chevron::before { content: '▴'; color: #8fa5b5; font-size: 11px; }
+.code.open .chevron::before { content: '▾'; }
+.code-copy { display: none; margin: 0 10px 0 auto; padding: 4px 10px; border: 1px solid #526879; border-radius: 6px; background: #263b49; color: #b1c3d0; font-size: 12px !important; }
+.code-copy:hover { border-color: #62d6bb; background: #62d6bb; color: #101820; }
+.code.open .code-copy { display: block; }
+.code-body { display: none; box-sizing: border-box; margin: 0; padding: 12px 16px 14px; border-top: 1px solid #26394680; overflow: auto; color: #c9d6df; font: 12px/1.6 ui-monospace, 'Cascadia Code', 'SF Mono', Menlo, Consolas, monospace; font-variant-ligatures: none; tab-size: 2; }
+.code.open .code-body { display: block; }
+.code-body code { color: inherit; font: inherit; }
+.code-body .comment { color: #7f95a5; font-style: italic; }
+.code-body .string { color: #f2b35b; }
+.code-body .number { color: #c3a3f0; }
+.code-body .keyword { color: #6cb6f0; }
+.code-body .type { color: #f0a490; }
+.code-body .api { color: #62d6bb; font-weight: 600; }
+.code-body .gap { color: #526879; }
+
+@media (max-width: 640px) {
+  .panel { top: auto; bottom: 16px; padding: 12px; }
+  .panel p { display: none; }
+  .panel .status:not(:empty) { display: block; }
+  .minimap span { top: 100%; bottom: auto; margin: 6px 0 0; }
+  .stats { display: none; }
+  .code { display: none; }
+}
+
+/* Names column wide enough for every label and its hint, so the widgets line up. */
+.lil-gui { --name-width: 56%; }
+.panel .setting { margin-top: 8px; }
+.panel .renderer .setting { margin-top: 0; }
+.panel .setting > span { display: flex; align-items: center; min-width: 112px; flex-shrink: 0; white-space: nowrap; }
+.lil-gui .hint, .panel .hint { display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 6px; border-radius: 50%; background: #344552; color: #b1c3d0; font-size: 10px; font-weight: 700; line-height: 1; cursor: help; vertical-align: middle; }
+.lil-gui .hint:hover, .lil-gui .hint:focus, .panel .hint:hover, .panel .hint:focus { background: #62d6bb; color: #101820; outline: none; }
+.tooltip { position: fixed; z-index: 10001; width: max-content; max-width: 240px; padding: 8px 10px; border: 1px solid #344552; border-radius: 8px; background: #101820f2; color: #edf5fa; font: 12px/1.45 system-ui, sans-serif; box-shadow: 0 6px 24px #0008; pointer-events: none; }

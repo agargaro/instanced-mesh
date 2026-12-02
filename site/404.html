@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Page not found · InstancedMesh2</title>
+    <link rel="icon" href="data:,">
+    <script>
+      // Pages of the 0.3.x documentation moved under legacy/: send their old URLs there, keeping path, query and hash.
+      (function () {
+        var segments = location.pathname.split('/');
+        var base = '/' + segments[1] + '/';
+        var rest = location.pathname.slice(base.length);
+        if (rest === '' || /^(legacy|examples|public|media)(\/|$)/.test(rest)) return;
+        location.replace(base + 'legacy/' + rest + location.search + location.hash);
+      })();
+    </script>
+    <style>
+      body { margin: 0; background: #101820; color: #edf5fa; font: 16px/1.55 system-ui, sans-serif; }
+      main { max-width: 640px; margin: 0 auto; padding: 72px 16px; }
+      a { color: #62d6bb; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Page not found</h1>
+      <p>Go to the <a href="/" id="home">InstancedMesh2 home</a>, the live examples or the legacy 0.3.x documentation from there.</p>
+    </main>
+    <script>
+      document.getElementById('home').href = '/' + location.pathname.split('/')[1] + '/';
+    </script>
+  </body>
+</html>

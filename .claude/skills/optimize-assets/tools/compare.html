@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Asset comparison</title>
+  <link rel="icon" href="data:,">
+  <style>body { margin: 0; background: #1a2630; }</style>
+</head>
+<body>
+  <script type="module">
+    import { Box3, Color, DirectionalLight, HemisphereLight, PerspectiveCamera, Scene, Vector3, WebGLRenderer } from 'three';
+    import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js';
+
+    // ?files=/a.glb,/b.glb (one column each) &view=full|head &wire=1. Rows: front and back.
+    const params = new URLSearchParams(location.search);
+    const files = (params.get('files') ?? '').split(',').filter((file) => file !== '');
+    const head = params.get('view') === 'head';
+    const wire = params.get('wire') === '1';
+    const width = 1500, height = 900, rows = 2;
+    const renderer = new WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setSize(width, height);
+    renderer.setScissorTest(true);
+    document.body.appendChild(renderer.domElement);
+    const ktx2 = new KTX2Loader().detectSupport(renderer);
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).setKTX2Loader(ktx2);
+    const roots = await Promise.all(files.map(async (file) => (await loader.loadAsync(file)).scene));
+    const w = width / files.length, h = height / rows;
+    for (let column = 0; column < files.length; column++) {
+      for (let row = 0; row < rows; row++) {
+        const root = row === 0 ? roots[column] : roots[column].clone();
+        if (wire) root.traverse((object) => {
+          if (object.isMesh) {
+            object.material = object.material.clone();
+            object.material.wireframe = true;
+          }
+        });
+        const scene = new Scene();
+        scene.background = new Color(0x1a2630);
+        const light = new DirectionalLight(0xffffff, 2.2);
+        light.position.set(0.5, 1, 0.8);
+        scene.add(root, light, new HemisphereLight(0xdfeeff, 0x3a3020, 1.4));
+        root.updateMatrixWorld(true);
+        const box = new Box3().setFromObject(root);
+        const size = box.getSize(new Vector3());
+        const center = box.getCenter(new Vector3());
+        const sign = row === 0 ? 1 : -1;
+        const camera = new PerspectiveCamera(30, w / h, 0.01, 1000);
+        const target = head ? new Vector3(center.x, box.max.y - size.y * 0.15, center.z) : center;
+        const distance = head ? 0.55 : 1.9;
+        camera.position.set(target.x + sign * size.y * distance * 0.3, target.y, target.z + sign * size.y * distance);
+        camera.lookAt(target);
+        renderer.setViewport(column * w, (rows - 1 - row) * h, w, h);
+        renderer.setScissor(column * w, (rows - 1 - row) * h, w, h);
+        renderer.render(scene, camera);
+      }
+    }
+    ktx2.dispose();
+    document.body.dataset.state = 'running';
+  </script>
+</body>
+</html>

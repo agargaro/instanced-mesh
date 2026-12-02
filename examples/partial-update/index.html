@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Partial updates</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Partial updates</h1>
+      <p>A grid of tiles where the <em>updated</em> IDs pulse every frame, highlighted in teal. Choose how they are laid out (contiguous, in clusters, sparse or random) and how <code>matricesBuffer</code> uploads them: <code>partialUpdate</code> on uploads the range of the changed instances, or scatters them on the GPU when they are sparse; off uploads the whole buffer. <em>Uploads in the last frame</em> shows the upload the buffer chose and its size. The grid is always in view, so per-instance culling is off by default to keep its cost out of the render time. Compare the CPU and GPU times in the stats panel.</p>
+      <p>On <code>WebGPURenderer</code>, the <em>velocity</em> view renders motion vectors from the previous-frame matrices: only pulsing tiles show red or green motion, and setting the pulse speed to 0 must leave only the dimmed tiles after one frame.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

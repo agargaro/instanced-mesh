@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>InstancedMesh2 · Multiple cameras</title>
+    <link rel="icon" href="data:,">
+    <link rel="stylesheet" href="../shared/style.css">
+  </head>
+  <body>
+    <aside class="panel">
+      <a class="back" href="../">← Examples</a>
+      <h1>Multiple cameras</h1>
+      <p>One mesh rendered twice per frame: the main view and a top-down map in the corner. Each render selects instances with its own camera, so the main view draws only what its frustum (outlined in the map) contains.</p>
+    </aside>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>

@@ -1,0 +1,18 @@
+html, body { height: 100%; }
+body { margin: 0; overflow: hidden; background: #101820; color: #edf5fa; font: 14px system-ui, sans-serif; }
+canvas { display: block; touch-action: none; }
+a { color: #62d6bb; }
+.panel { position: absolute; top: 16px; left: 16px; width: min(300px, calc(100vw - 64px)); padding: 16px; border: 1px solid #344552; border-radius: 12px; background: #101820e0; }
+.panel h1 { font-size: 18px; margin: 8px 0; }
+.panel p { margin: 8px 0; color: #b1c3d0; line-height: 1.45; }
+.panel code { color: #edf5fa; }
+.panel label { display: block; margin-top: 12px; }
+.panel select { margin-left: 4px; padding: 3px 6px; color: #edf5fa; background: #263b49; border: 1px solid #526879; border-radius: 6px; }
+.panel .back { text-decoration: none; font-size: 13px; }
+.panel .source { display: inline-block; margin-top: 4px; font-size: 13px; text-decoration: none; }
+.panel .status { color: #62d6bb; font-weight: 600; }
+.panel .status[data-error] { color: #ff9999; white-space: pre-wrap; }
+@media (max-width: 640px) {
+  .panel { top: auto; bottom: 16px; padding: 12px; }
+  .panel p:not(.status) { display: none; }
+}
