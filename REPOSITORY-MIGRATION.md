@@ -74,4 +74,4 @@ gh api -X POST repos/agargaro/instanced-mesh/branches/master/rename -f new_name=
 
 ## Experiment repository
 
-The rewrite started in a private experiment repository, whose `main` at `8d124e9` is the base of the first commit of `webgpu`. Branches still in progress there share no history with `webgpu`: bring each up to date with `8d124e9`, then move it with `git rebase --onto origin/webgpu 8d124e9 <branch>`. Archive the experiment repository once nothing is left to move.
+The rewrite started in a private experiment repository, whose `main` at `8d124e9` is squashed into the first commit of `webgpu`. Its other branches do not move here: work still open there is rewritten on `webgpu`.
