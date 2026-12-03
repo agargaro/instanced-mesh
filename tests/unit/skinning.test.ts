@@ -550,18 +550,18 @@ describe('pose storage limits', () => {
     expectClose(poseAt(tooWide, 0), identityPose(30));
 
     const rig = createRig([0, 1, 2], false, 4);
-    const mesh = create(skinnedGeometry(rig), { capacity: 300 }, 1);
+    const mesh = create(skinnedGeometry(rig), { capacity: 256 }, 1);
     mesh.initSkeleton(rig.skeleton);
     rig.mid.rotation.z = 0.5;
     mesh.setBonesAt(0);
     const posed = poseAt(mesh, 0);
     const matrixLength = mesh._matrixBuffer.array.length;
-    expect(() => mesh.resizeCapacity(301)).toThrow(RangeError);
-    expect(mesh.capacity).toBe(300);
+    expect(() => mesh.resizeCapacity(257)).toThrow(RangeError);
+    expect(mesh.capacity).toBe(256);
     expect(mesh._matrixBuffer.array.length).toBe(matrixLength);
     expectClose(poseAt(mesh, 0), posed);
     expect(() => mesh.addInstances(400)).toThrow(RangeError);
-    expect(mesh.capacity).toBe(300);
+    expect(mesh.capacity).toBe(256);
   });
 });
 

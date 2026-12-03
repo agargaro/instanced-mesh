@@ -221,24 +221,23 @@ describe('stable shader access to replaceable resources', () => {
     }
   });
 
-  it.each(['webgpu', 'fallback'] as const)('resolves the address of an item once for every row it reads (%s)', (backend) => {
+  it.each(['webgpu', 'fallback'] as const)('resolves the address of an item once for every row it reads, without division (%s)', (backend) => {
     prepare(backend);
     const buffer = new InstanceBuffer(36, 17);
     const reader = buffer.adapter.createItemReader(int(5));
     try {
       const rows = [reader.row(0), reader.row(4), reader.row(int(8))];
-      const operators = new Set<unknown>();
+      const operators = new Map<unknown, Set<unknown>>();
       for (const row of rows) {
         row.traverse((child) => {
           const op = Reflect.get(child, 'op') as unknown;
-          if (op === '*' || op === '/') operators.add(child);
+          if (typeof op === 'string') operators.set(op, (operators.get(op) ?? new Set()).add(child));
         });
       }
-      expect(operators.size).toBe(backend === 'webgpu' ? 1 : 3);
-      if (backend === 'fallback') {
-        const sizes = new Set(rows.flatMap((row) => collect(row, 'isTextureSizeNode')));
-        expect(sizes.size).toBe(1);
-      }
+      const count = (op: string): number => operators.get(op)?.size ?? 0;
+      expect([count('/'), count('%'), count('*')]).toEqual([0, 0, 1]);
+      expect([count('>>'), count('<<')]).toEqual(backend === 'webgpu' ? [0, 0] : [1, 1]);
+      expect(rows.flatMap((row) => collect(row, 'isTextureSizeNode'))).toEqual([]);
     } finally {
       buffer.adapter.dispose();
     }

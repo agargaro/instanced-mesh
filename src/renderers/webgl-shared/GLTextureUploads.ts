@@ -38,7 +38,9 @@ export abstract class GLTextureUploads implements TextureUploadStrategy {
 
     const gl = this.bind(resource, texture.unpackAlignment);
 
-    if (this.getScatter(gl).scatter(resource, getImage(texture).width, this.getUnit(), buffer)) return true;
+    const image = getImage(texture);
+
+    if (this.getScatter(gl).scatter(resource, image.width, image.height, this.getUnit(), buffer)) return true;
 
     const changes = buffer.changes;
     const texelsPerInstance = buffer.itemSize / channels;

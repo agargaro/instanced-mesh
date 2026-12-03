@@ -2,6 +2,7 @@ import type { WebGLProgramParametersWithUniforms } from 'three';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
 import type { MorphBakeUniforms, MorphUniforms } from './DrawScope.js';
 import { drawIdAttributeName } from './GLDrawIndices.js';
+import { itemTexelGLSL } from './ItemTexel.js';
 import { playbackDeclaration } from './PlaybackShader.js';
 
 /** @internal Captured morph weights. */
@@ -74,10 +75,7 @@ const resetMain = `
   ezim2MorphColor = vec4( 0.0 );
   ezim2MorphCaptured = 0.0;`;
 const recordsMain = `
-    vec4 constants = texelFetch( ${morphConstantsUniformName}, ivec2( 0, 0 ), 0 );
-    int width = textureSize( ${morphRecordsUniformName}, 0 ).x;
-    int first = int( ${drawIdAttributeName} ) * RECORD_TEXELS;
-    ivec2 texel = ivec2( first % width, first / width );`;
+    vec4 constants = texelFetch( ${morphConstantsUniformName}, ivec2( 0, 0 ), 0 );$RECORD_TEXEL`;
 const currentRow = `ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel, 0 ), constants.x, constants.y, ROW_WEIGHT );`;
 const fadeRows = `
     vec4 fadeRow = texelFetch( ${morphRecordsUniformName}, texel + ivec2( 2, 0 ), 0 );
@@ -109,16 +107,14 @@ const noCapturedWeightsMain = `
   morphTargetBaseInfluence += ezim2MorphCaptured;`;
 const capturedWeightsMain = `
   if ( ezim2MorphCaptured > 0.0 ) {
-    int width = textureSize( ${morphsUniformName}, 0 ).x;
-    int first = int( ${drawIdAttributeName} ) * $TEXELS;
+$WEIGHTS_TEXEL
     vec4 weights = vec4( 0.0 );
     float sum = 0.0;
     for ( int i = 0; i < MORPHTARGETS_COUNT; i ++ ) {
       float weight = 0.0;
       if ( i < $WEIGHT_COUNT ) {
         if ( ( i & 3 ) == 0 ) {
-          int texel = first + ( i >> 2 );
-          weights = texelFetch( ${morphsUniformName}, ivec2( texel % width, texel / width ), 0 );
+          weights = texelFetch( ${morphsUniformName}, first + ivec2( i >> 2, 0 ), 0 );
         }
         weight = weights[ i & 3 ];
       }
@@ -193,7 +189,7 @@ function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms
   const rows = bake.recordTexels === 1 ? singleRow : fadeRows;
 
   return `#ifdef USE_MORPHTARGETS${resetMain}
-  {${recordsMain.replace('RECORD_TEXELS', String(bake.recordTexels))}${rows}
+  {${recordsMain.replace('$RECORD_TEXEL', itemTexelGLSL('texel', morphRecordsUniformName, `int( ${drawIdAttributeName} )`, bake.recordTexels))}${rows}
   }${capturedMain(morph, bake.relative)}
 #endif`;
 }
@@ -201,6 +197,6 @@ function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms
 function capturedMain(morph: MorphUniforms | null, relative: boolean): string {
   if (morph === null) return noCapturedWeightsMain;
 
-  return capturedWeightsMain.replace('$TEXELS', String(morph.texels)).replace('$WEIGHT_COUNT', String(morph.texels * 4))
+  return capturedWeightsMain.replace('$WEIGHTS_TEXEL', itemTexelGLSL('first', morphsUniformName, `int( ${drawIdAttributeName} )`, morph.texels)).replace('$WEIGHT_COUNT', String(morph.texels * 4))
     .replace('$BASE', relative ? '1.0' : '( 1.0 - sum )');
 }

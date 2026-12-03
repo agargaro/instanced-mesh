@@ -1,6 +1,6 @@
 import { DataTexture, FloatType, RGBAFormat } from 'three';
-import type { Node, TextureNode } from 'three/webgpu';
-import { int, ivec2 } from 'three/tsl';
+import type { Node, TextureNode, UniformNode } from 'three/webgpu';
+import { ivec2, uniform } from 'three/tsl';
 import type { InstanceBuffer, InstanceDataAdapter, InstanceItemReader } from '../../../core/InstanceBuffer.js';
 import { dataTextureNode } from '../../../nodes/DataTextureNode.js';
 
@@ -12,7 +12,7 @@ export interface TextureUploadStrategy {
 }
 
 const channels = 4;
-const emptyTexture = createTexture(new Float32Array(channels), 1);
+const emptyTexture = createTexture(new Float32Array(channels), 1, 1);
 /** Fixed cost of a point-draw scatter (staging upload, GL state save and restore, draw), measured in range elements (512 KiB). */
 const scatterFixedCost = 131072;
 /** Cost of one scattered value and of one record beyond its values, measured in range elements. */
@@ -42,14 +42,14 @@ export class TextureInstanceData implements InstanceDataAdapter {
   public readonly scatterValueCost = scatterValueCost;
   public readonly scatterRecordCost = scatterRecordCost;
   public texture: DataTexture = emptyTexture;
-  /** Texels per texture row (and rows: the texture is square). */
-  public rowCount = 0;
+  /** Base-2 logarithm of the items per texture row. */
+  public itemShift = 0;
   private readonly _buffer: InstanceBuffer;
   private readonly _uploads: TextureUploadStrategy;
   private readonly _pixelsPerInstance: number;
   private readonly _maxSize: number;
   private _node: TextureNode | null = null;
-  private _widthNode: Node<'int'> | null = null;
+  private _shiftNode: UniformNode<'int', number> | null = null;
 
   public constructor(buffer: InstanceBuffer, uploads: TextureUploadStrategy, maxSize = Infinity) {
     this._buffer = buffer;
@@ -59,24 +59,26 @@ export class TextureInstanceData implements InstanceDataAdapter {
   }
 
   public getArrayLength(capacity: number): number {
-    const pixelsPerInstance = this._pixelsPerInstance;
-    const width = Math.ceil(Math.sqrt(capacity / pixelsPerInstance)) * pixelsPerInstance;
+    const itemsPerRow = getItemsPerRow(capacity, this._pixelsPerInstance, this._maxSize);
 
-    if (width > this._maxSize) throw new RangeError(`The instance data texture would exceed the maximum texture size (${String(this._maxSize)}).`);
-    return width * width * channels;
+    return itemsPerRow * this._pixelsPerInstance * Math.ceil(capacity / itemsPerRow) * channels;
   }
 
-  public resize(): void {
-    const buffer = this._buffer;
-    const array = buffer.array;
-    const rowCount = Math.sqrt(array.length / channels);
+  public resize(capacity: number): void {
+    const array = this._buffer.array;
+    const itemsPerRow = getItemsPerRow(capacity, this._pixelsPerInstance, this._maxSize);
+    const width = itemsPerRow * this._pixelsPerInstance;
     const previous = this.texture;
-    const dataTexture = array.length === 0 ? emptyTexture : createTexture(array, rowCount);
+    const dataTexture = array.length === 0 ? emptyTexture : createTexture(array, width, array.length / channels / width);
 
     this.texture = dataTexture;
-    this.rowCount = rowCount;
+    this.itemShift = 31 - Math.clz32(itemsPerRow);
     if (this._node !== null) {
       this._node.value = dataTexture;
+    }
+
+    if (this._shiftNode !== null) {
+      this._shiftNode.value = this.itemShift;
     }
 
     if (previous !== emptyTexture) {
@@ -98,14 +100,14 @@ export class TextureInstanceData implements InstanceDataAdapter {
     }
   }
 
-  /** Rows of an item never cross texture rows: its first texel is resolved once and each row is the next texel. */
+  /** Items never cross texture rows and each row holds a power of two of them: the first texel comes from a shift and a mask. */
   public createItemReader(id: Node<'int'>): InstanceItemReader {
     const node = this._node ??= dataTextureNode(this.texture);
-    const width = this._widthNode ??= (node.size(int(0)) as Node<'uvec2'>).x.toInt();
-    const first = id.mul(this._pixelsPerInstance);
-    const y = first.div(width);
+    const shift = this._shiftNode ??= uniform(this.itemShift, 'int');
+    const y = id.shiftRight(shift);
+    const column = id.sub(y.shiftLeft(shift));
 
-    return new TextureItemReader(node, first.sub(y.mul(width)), y);
+    return new TextureItemReader(node, this._pixelsPerInstance === 1 ? column : column.mul(this._pixelsPerInstance), y);
   }
 
   public dispose(): void {
@@ -120,8 +122,21 @@ export class TextureInstanceData implements InstanceDataAdapter {
   }
 }
 
-function createTexture(array: Float32Array, size: number): DataTexture {
-  const dataTexture = new DataTexture(array, size, size, RGBAFormat, FloatType);
+/** Power of two of items per row closest below a square texture, raised until the rows fit `maxSize`. */
+function getItemsPerRow(capacity: number, texels: number, maxSize: number): number {
+  const side = Math.ceil(Math.sqrt(capacity / texels));
+  let itemsPerRow = side > 1 ? 2 ** (31 - Math.clz32(side)) : 1;
+
+  while (Math.ceil(capacity / itemsPerRow) > maxSize) {
+    itemsPerRow *= 2;
+  }
+
+  if (itemsPerRow * texels > maxSize) throw new RangeError(`The instance data texture would exceed the maximum texture size (${String(maxSize)}).`);
+  return itemsPerRow;
+}
+
+function createTexture(array: Float32Array, width: number, height: number): DataTexture {
+  const dataTexture = new DataTexture(array, width, height, RGBAFormat, FloatType);
 
   dataTexture.needsUpdate = true;
   return dataTexture;

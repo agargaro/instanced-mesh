@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { int } from 'three/tsl';
 import { InstanceBuffer } from '../../src/core/InstanceBuffer.js';
 import { TextureInstanceData } from '../../src/renderers/adapters/buffer/TextureInstanceData.js';
 import { prepareBufferContext } from '../helpers/prepareBufferContext.js';
@@ -26,8 +27,7 @@ function fixture() {
 it('creates the texture on allocation with a full upload and no partial submission', () => {
   const { buffer, adapter, texture, uploadRange, scatter } = fixture();
   expect(texture.image.data).toBe(buffer.array);
-  expect(texture.image.width).toBe(adapter.rowCount);
-  expect(adapter.rowCount).toBe(256);
+  expect([texture.image.width, texture.image.height]).toEqual([256, 256]);
   expect(buffer.changes.recordStride).toBe(20);
   expect(texture.version).toBe(1);
   buffer.prepare();
@@ -129,9 +129,38 @@ it('replaces the texture on resize and keeps the shader node pointed at it', () 
   expect(disposed).toHaveBeenCalledOnce();
   expect(adapter.texture).not.toBe(texture);
   expect(adapter.texture.image.data).toBe(buffer.array);
-  expect(adapter.texture.image.width).toBe(adapter.rowCount);
+  expect([adapter.texture.image.width, adapter.texture.image.height]).toEqual([256, 512]);
   expect(buffer.uploadedVersion).toBe(buffer.version);
   buffer.prepare();
   expect(uploadRange).not.toHaveBeenCalled();
+  adapter.dispose();
+});
+
+it('lays out a power of two of items per row within the texture limit and keeps the shift uniform current', () => {
+  const uploads = { uploadRange: vi.fn().mockReturnValue(true), scatter: vi.fn().mockReturnValue(true), release: vi.fn(), dispose: vi.fn() };
+  vi.spyOn(getRendererContext(), 'createDataAdapter').mockImplementationOnce((buffer) => new TextureInstanceData(buffer, uploads, 8));
+  const buffer = new InstanceBuffer(4, 40);
+  const adapter = buffer.adapter as TextureInstanceData;
+  const layout = (): number[] => [adapter.texture.image.width, adapter.texture.image.height, adapter.itemShift];
+  const row = adapter.createItemReader(int(5)).row(0);
+  const shifts = new Set<unknown>();
+  row.traverse((child) => {
+    const value = Reflect.get(child, 'value') as unknown;
+    if (Reflect.get(child, 'isUniformNode') === true && typeof value === 'number') shifts.add(child);
+  });
+  expect(shifts.size).toBe(1);
+  const shift = [...shifts][0] as { value: number };
+  // Four items per row would need ten rows: rows of eight items fit the limit.
+  expect(layout()).toEqual([8, 5, 3]);
+  expect(shift.value).toBe(3);
+  buffer.decreaseCapacity(3);
+  expect(layout()).toEqual([2, 2, 1]);
+  expect(shift.value).toBe(1);
+  buffer.increaseCapacity(64);
+  expect(layout()).toEqual([8, 8, 3]);
+  const texture = adapter.texture;
+  expect(() => buffer.increaseCapacity(65)).toThrow(RangeError);
+  expect(adapter.texture).toBe(texture);
+  expect(shift.value).toBe(3);
   adapter.dispose();
 });

@@ -3,6 +3,7 @@ import { renderProbe } from './render-probe.js';
 import { nodeCompilationProbe } from './node-compilation-probe.js';
 import { instanceIdProbe } from './instance-id-probe.js';
 import { dataTextureProbe } from './data-texture-probe.js';
+import { itemLayoutProbe } from './item-layout-probe.js';
 import { instanceHistoryProbe, partialHistoryProbe } from './instance-history-probe.js';
 import { shadowSelectionProbe } from './shadow-selection-probe.js';
 import { groupSelectionProbe } from './group-selection-probe.js';
@@ -109,4 +110,9 @@ it('reads data textures without texture matrices or y-flips on the WebGL fallbac
   const result = await dataTextureProbe('fallback');
   expect(result).toMatchObject({ backend: 'fallback', uvTransforms: 0, flips: 0 });
   expect(result.loads).toBeGreaterThan(0);
+});
+
+it.each(['webgl', 'fallback'] as const)('reads items at the end and the start of texture rows, also after the items per row change, on %s', async (backend) => {
+  const result = await itemLayoutProbe(backend);
+  expect(result).toEqual({ backend, layouts: ['12x10, 4x10', '24x25, 8x25'], wrong: [[], []] });
 });

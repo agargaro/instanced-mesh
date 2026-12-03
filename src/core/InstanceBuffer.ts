@@ -23,7 +23,8 @@ export interface InstanceItemReader {
 export interface InstanceDataAdapter extends ScatterCosts {
   readonly recordHeader: number;
   getArrayLength(capacity: number): number;
-  resize(): void;
+  /** Replaces the GPU resource with one for the new array, laid out for `capacity` as `getArrayLength` sized it. */
+  resize(capacity: number): void;
   uploadRange(start: number, end: number): void;
   uploadScatter(): void;
   createItemReader(id: Node<'int'>): InstanceItemReader;
@@ -113,7 +114,7 @@ export class InstanceBuffer implements InstanceDataBuffer {
     const length = this.adapter.getArrayLength(capacity);
 
     if (length > source.length) {
-      this.replaceArray(length, source);
+      this.replaceArray(length, source, capacity);
     }
 
     return this.array;
@@ -125,10 +126,10 @@ export class InstanceBuffer implements InstanceDataBuffer {
 
     if (length >= source.length) return;
 
-    this.replaceArray(length, source.subarray(0, length));
+    this.replaceArray(length, source.subarray(0, length), capacity);
   }
 
-  private replaceArray(length: number, source: Float32Array): void {
+  private replaceArray(length: number, source: Float32Array, capacity: number): void {
     const array = new Float32Array(length);
 
     array.set(source);
@@ -136,7 +137,7 @@ export class InstanceBuffer implements InstanceDataBuffer {
     this.changes.resize(length);
     this.version++;
     this.clearChanges();
-    this.adapter.resize();
+    this.adapter.resize(capacity);
   }
 
   private clearChanges(): void {

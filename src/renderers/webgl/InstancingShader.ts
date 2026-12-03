@@ -2,6 +2,7 @@ import type { WebGLProgramParametersWithUniforms } from 'three';
 import type { InstanceTextureUniform, MorphBakeUniforms, MorphUniforms, SkinUniforms, UniformUniforms } from './DrawScope.js';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
 import { drawIdAttributeName } from './GLDrawIndices.js';
+import { itemTexelGLSL } from './ItemTexel.js';
 import { addMorphBakeUniforms, bakedMorphDeclarations, morphsUniformName, replaceBakedMorphChunks } from './MorphBakeShader.js';
 import { playbackDeclaration } from './PlaybackShader.js';
 import { createUniformsGLSL, uniformsUniformName } from './UniformsShader.js';
@@ -32,15 +33,11 @@ const morphDeclarations = `uniform highp sampler2D ${morphsUniformName};
 
 const matrixDeclarations = `uniform highp sampler2D ${matricesUniformName};
 in uint ${drawIdAttributeName};
-mat4 ezim2Matrix() {
-  int width = textureSize( ${matricesUniformName}, 0 ).x;
-  int texel = int( ${drawIdAttributeName} ) * 3;
-  int x = texel % width;
-  int y = texel / width;
+mat4 ezim2Matrix() {${itemTexelGLSL('ezim2MatrixTexel', matricesUniformName, `int( ${drawIdAttributeName} )`, 3)}
   return transpose( mat4(
-    texelFetch( ${matricesUniformName}, ivec2( x, y ), 0 ),
-    texelFetch( ${matricesUniformName}, ivec2( x + 1, y ), 0 ),
-    texelFetch( ${matricesUniformName}, ivec2( x + 2, y ), 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel, 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel + ivec2( 1, 0 ), 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel + ivec2( 2, 0 ), 0 ),
     vec4( 0.0, 0.0, 0.0, 1.0 )
   ) );
 }
@@ -50,10 +47,8 @@ const matrixMain = `
 const colorVertexDeclarations = `uniform highp sampler2D ${colorsUniformName};
 out vec4 ezim2Color;
 `;
-const colorVertexMain = `
-  int ezim2ColorWidth = textureSize( ${colorsUniformName}, 0 ).x;
-  int ezim2ColorTexel = int( ${drawIdAttributeName} );
-  ezim2Color = texelFetch( ${colorsUniformName}, ivec2( ezim2ColorTexel % ezim2ColorWidth, ezim2ColorTexel / ezim2ColorWidth ), 0 );`;
+const colorVertexMain = `${itemTexelGLSL('ezim2ColorTexel', colorsUniformName, `int( ${drawIdAttributeName} )`, 1)}
+  ezim2Color = texelFetch( ${colorsUniformName}, ezim2ColorTexel, 0 );`;
 const colorFragmentDeclarations = `in vec4 ezim2Color;
 `;
 const colorFragmentMain = `${colorFragment}
@@ -180,10 +175,8 @@ void ezim2Pose( const in float i, out vec4 r0, out vec4 r1, out vec4 r2 ) {
 `;
 
 function poseMain(boneCount: number): string {
-  return `
-  int ezim2PoseWidth = textureSize( ${bonesUniformName}, 0 ).x;
-  int ezim2PoseFirst = int( ${drawIdAttributeName} ) * ${String(boneCount * 3)};
-  ezim2PoseTexel = ivec2( ezim2PoseFirst % ezim2PoseWidth, ezim2PoseFirst / ezim2PoseWidth );`;
+  return `${itemTexelGLSL('ezim2PoseFirst', bonesUniformName, `int( ${drawIdAttributeName} )`, boneCount * 3)}
+  ezim2PoseTexel = ezim2PoseFirst;`;
 }
 
 function bakedDeclarations(skin: SkinUniforms): string {
@@ -252,10 +245,7 @@ function prepareMorphChunks(vertexShader: string): string {
 
 function bakedMain(recordTexels: number): string {
   const main = `
-  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;
-  int ezim2RecordWidth = textureSize( ${recordsUniformName}, 0 ).x;
-  int ezim2RecordFirst = int( ${drawIdAttributeName} ) * ${String(recordTexels)};
-  ivec2 ezim2RecordTexel = ivec2( ezim2RecordFirst % ezim2RecordWidth, ezim2RecordFirst / ezim2RecordWidth );
+  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;${itemTexelGLSL('ezim2RecordTexel', recordsUniformName, `int( ${drawIdAttributeName} )`, recordTexels)}
   vec4 ezim2CurrentRow = texelFetch( ${recordsUniformName}, ezim2RecordTexel, 0 );
   ezim2Playback( ezim2CurrentRow, ezim2Clock, ezim2Baked, ezim2First, ezim2Second, ezim2Weight );`;
 
@@ -303,17 +293,14 @@ function morphInstanceVertex(texels: number, relative: boolean): string {
   return `#ifdef USE_MORPHTARGETS
   float morphTargetInfluences[ MORPHTARGETS_COUNT ];
   float morphTargetBaseInfluence = 1.0;
-  {
-    int width = textureSize( ${morphsUniformName}, 0 ).x;
-    int first = int( ${drawIdAttributeName} ) * ${String(texels)};
+  {${itemTexelGLSL('first', morphsUniformName, `int( ${drawIdAttributeName} )`, texels)}
     vec4 weights = vec4( 0.0 );
     float sum = 0.0;
     for ( int i = 0; i < MORPHTARGETS_COUNT; i ++ ) {
       float weight = 0.0;
       if ( i < ${String(texels * 4)} ) {
         if ( ( i & 3 ) == 0 ) {
-          int texel = first + ( i >> 2 );
-          weights = texelFetch( ${morphsUniformName}, ivec2( texel % width, texel / width ), 0 );
+          weights = texelFetch( ${morphsUniformName}, first + ivec2( i >> 2, 0 ), 0 );
         }
         weight = weights[ i & 3 ];
       }

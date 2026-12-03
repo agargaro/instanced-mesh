@@ -14,7 +14,7 @@ Remove `prepareInstancedRenderer`/`uninstallInstancedRenderer` and the installat
 
 ### Open questions
 
-- **Optional `renderer` constructor parameter.** Picks the CPU layout at construction (linear for WebGPU, padded square for texture backends) instead of extending the array once at binding, and lets classic WebGL install material hooks before `renderer.compile()`. `WebGLRenderer` and `forceWebGL` are known at construction; a `WebGPURenderer` can still switch to the fallback during `init()` (`Renderer.js:808`), so the parameter is a hint. Layouts differ only in tail padding (instance `i` is always at `i * itemSize`).
+- **Optional `renderer` constructor parameter.** Picks the CPU layout at construction (linear for WebGPU, padded rows for texture backends) instead of extending the array once at binding, and lets classic WebGL install material hooks before `renderer.compile()`. `WebGLRenderer` and `forceWebGL` are known at construction; a `WebGPURenderer` can still switch to the fallback during `init()` (`Renderer.js:808`), so the parameter is a hint. Layouts differ only in tail padding (instance `i` is always at `i * itemSize`).
 - **Renderer change.** One renderer per mesh at a time: a different renderer (e.g. after reinstall or hot reload) rebinds the mesh and recreates its resources with a full upload. Different meshes on different renderers work without shared state. No per-renderer caches.
 
 ## 5. Shared pipelines across meshes
@@ -212,7 +212,7 @@ Found by reading the code, never reproduced. Each needs a regression test that f
 
 - Using one mesh with several renderers at the same time.
 
-- Backend-independent square CPU layout for every backend: penalizes native WebGPU.
+- Backend-independent padded CPU layout of the texture backends for every backend: penalizes native WebGPU.
 - Classic draw indices in a per-mesh texture read at `gl_InstanceID`: measured faster only when many meshes share a static geometry (the shared attribute uploads on every draw), and slower with a geometry per mesh, material groups and moving instances, because each draw binds one more texture and `texSubImage2D` of the prefix costs more than `bufferSubData`.
 - Widening WebGPU ranges between 2 and 4 MiB to 4 MiB, so Chromium copies them in parallel: it tunes uploads to one browser's `writeBuffer` threshold and uploads up to twice the data where every write is synchronous. The behavior is documented instead ([data buffers](features/data-buffers.md#large-ranges-on-chromium)).
 - Releasing the `Uint16Array` of a half-float bake texture after upload (`texture.onUpdate`): it saves only CPU memory (8 of 24 bytes per texel; the GPU texture is RGBA16F either way), while a lost WebGL context or a second renderer would re-upload missing data.

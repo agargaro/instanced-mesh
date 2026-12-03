@@ -1,8 +1,9 @@
 import type { InstanceBuffer } from '../../core/InstanceBuffer.js';
 import type { ColorMaskState } from '../../install/webgl-shared/ColorMask.js';
 
-/** Texels per row of the staging texture that holds the packed records. */
+/** Texels per row of the staging texture that holds the packed records, and its base-2 logarithm. */
 const stagingWidth = 1024;
+const stagingShift = 10;
 /** Capabilities that would alter or drop the scattered texels. */
 const fragmentCaps = ['BLEND', 'DEPTH_TEST', 'STENCIL_TEST', 'SCISSOR_TEST', 'RASTERIZER_DISCARD', 'SAMPLE_ALPHA_TO_COVERAGE', 'SAMPLE_COVERAGE', 'DITHER'] as const;
 
@@ -11,20 +12,20 @@ precision highp float;
 precision highp int;
 precision highp usampler2D;
 uniform usampler2D records;
-uniform int targetWidth;
+uniform vec2 targetSize;
+uniform int itemShift;
 uniform int itemTexels;
 uniform int recordTexels;
 out float source;
 void main() {
-  int record = gl_VertexID / itemTexels;
-  int element = gl_VertexID - record * itemTexels;
-  int head = record * recordTexels;
-  int id = int(texelFetch(records, ivec2(head % ${String(stagingWidth)}, head / ${String(stagingWidth)}), 0).r);
-  int texel = id * itemTexels + element;
-  vec2 position = (vec2(float(texel % targetWidth), float(texel / targetWidth)) + 0.5) / float(targetWidth) * 2.0 - 1.0;
+  int head = gl_InstanceID * recordTexels;
+  int id = int(texelFetch(records, ivec2(head & ${String(stagingWidth - 1)}, head >> ${String(stagingShift)}), 0).r);
+  int row = id >> itemShift;
+  int column = (id - (row << itemShift)) * itemTexels + gl_VertexID;
+  vec2 position = (vec2(float(column), float(row)) + 0.5) / targetSize * 2.0 - 1.0;
   gl_Position = vec4(position, 0.0, 1.0);
   gl_PointSize = 1.0;
-  source = float(head + 1 + element);
+  source = float(head + 1 + gl_VertexID);
 }`;
 
 const fragmentShader = `#version 300 es
@@ -36,7 +37,7 @@ in float source;
 out vec4 color;
 void main() {
   int texel = int(source + 0.5);
-  color = uintBitsToFloat(texelFetch(records, ivec2(texel % ${String(stagingWidth)}, texel / ${String(stagingWidth)}), 0));
+  color = uintBitsToFloat(texelFetch(records, ivec2(texel & ${String(stagingWidth - 1)}, texel >> ${String(stagingShift)}), 0));
 }`;
 
 export class GLScatter {
@@ -47,7 +48,8 @@ export class GLScatter {
   private _maxStagingRows = 0;
   private _program: WebGLProgram | null = null;
   private _recordsLocation: WebGLUniformLocation | null = null;
-  private _targetWidthLocation: WebGLUniformLocation | null = null;
+  private _targetSizeLocation: WebGLUniformLocation | null = null;
+  private _itemShiftLocation: WebGLUniformLocation | null = null;
   private _itemTexelsLocation: WebGLUniformLocation | null = null;
   private _recordTexelsLocation: WebGLUniformLocation | null = null;
   private _staging: WebGLTexture | null = null;
@@ -68,10 +70,10 @@ export class GLScatter {
   }
 
   /**
-   * Scatters the listed instances of `buffer` into `target`, bound on the texture unit `unit`.
+   * Scatters the listed instances of `buffer` into `target`, `width` by `height` texels with a power of two of items per row, bound on the texture unit `unit`.
    * @returns `false` without float render targets or when the records exceed the staging texture.
    */
-  public scatter(target: WebGLTexture, width: number, unit: number, buffer: InstanceBuffer): boolean {
+  public scatter(target: WebGLTexture, width: number, height: number, unit: number, buffer: InstanceBuffer): boolean {
     if (!this.isSupported()) return false;
 
     const changes = buffer.changes;
@@ -86,7 +88,7 @@ export class GLScatter {
 
     this.uploadRecords(changes.recordsUint, texels);
     this.save();
-    this.draw(target, width, unit, itemTexels, recordTexels, changes.count * itemTexels);
+    this.draw(target, width, height, unit, itemTexels, recordTexels, changes.count);
     this.restore();
     this._gl.bindTexture(this._gl.TEXTURE_2D, target);
 
@@ -167,18 +169,20 @@ export class GLScatter {
     return staging;
   }
 
-  private draw(target: WebGLTexture, width: number, unit: number, itemTexels: number, recordTexels: number, points: number): void {
+  /** Draws `itemTexels` points per record, one instance per record. */
+  private draw(target: WebGLTexture, width: number, height: number, unit: number, itemTexels: number, recordTexels: number, records: number): void {
     const gl = this._gl;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.getFramebuffer(target));
-    gl.viewport(0, 0, width, width);
+    gl.viewport(0, 0, width, height);
     gl.useProgram(this.getProgram());
     gl.uniform1i(this._recordsLocation, unit);
-    gl.uniform1i(this._targetWidthLocation, width);
+    gl.uniform2f(this._targetSizeLocation, width, height);
+    gl.uniform1i(this._itemShiftLocation, 31 - Math.clz32(width / itemTexels));
     gl.uniform1i(this._itemTexelsLocation, itemTexels);
     gl.uniform1i(this._recordTexelsLocation, recordTexels);
     gl.bindVertexArray(this._vao ??= gl.createVertexArray());
-    gl.drawArrays(gl.POINTS, 0, points);
+    gl.drawArraysInstanced(gl.POINTS, 0, itemTexels, records);
   }
 
   private getFramebuffer(target: WebGLTexture): WebGLFramebuffer {
@@ -208,7 +212,8 @@ export class GLScatter {
     if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) throw new Error(`InstancedMesh2 scatter program: ${String(gl.getProgramInfoLog(program))}`);
 
     this._recordsLocation = gl.getUniformLocation(program, 'records');
-    this._targetWidthLocation = gl.getUniformLocation(program, 'targetWidth');
+    this._targetSizeLocation = gl.getUniformLocation(program, 'targetSize');
+    this._itemShiftLocation = gl.getUniformLocation(program, 'itemShift');
     this._itemTexelsLocation = gl.getUniformLocation(program, 'itemTexels');
     this._recordTexelsLocation = gl.getUniformLocation(program, 'recordTexels');
 

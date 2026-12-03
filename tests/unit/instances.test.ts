@@ -361,7 +361,7 @@ describe('instance lifecycle', () => {
     expect(mesh.capacity).toBe(0);
     expect(mesh.addInstances(17)).toBe(mesh);
     expect(mesh.capacity).toBe(17);
-    expect(mesh._matrixBuffer.array.length / matrixItemSize).toBe(27);
+    expect(mesh._matrixBuffer.array.length / matrixItemSize).toBe(18);
     expect(mesh._indexBuffer.array.length).toBe(17);
     expect(mesh._activeInstanceCount).toBe(17);
     expect(mesh._instanceIdEnd).toBe(17);
@@ -395,9 +395,9 @@ describe('instance lifecycle', () => {
     mesh.addInstances(17, (entity) => entity.position.set(9, 8, 7));
     mesh.setColorAt(16, 'red');
     const array = mesh._matrixBuffer.array;
-    mesh.resizeCapacity(20);
+    mesh.resizeCapacity(18);
     expect(mesh._matrixBuffer.array).toBe(array);
-    mesh.clearInstances().addInstances(20);
+    mesh.clearInstances().addInstances(18);
     expect(mesh._matrixBuffer.array).toBe(array);
     expectMatrix(mesh.getMatrixAt(16, new Matrix4()), new Matrix4());
     expect(mesh.getColorAt(16, new Color())).toEqual(new Color(1, 1, 1));

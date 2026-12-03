@@ -172,7 +172,7 @@ function recorder(renderer: WebGPURenderer, backend: 'webgpu' | 'fallback', prev
     const calls: string[] = [];
     const original = gl.texSubImage2D;
     const spy = function (this: WebGL2RenderingContext, ...args: unknown[]): unknown {
-      if (args[8] === data) calls.push(args[9] === 0 && args[4] === args[5] ? 'full' : `range ${String((args[4] as number) * (args[5] as number) * 4)}`);
+      if (args[8] === data) calls.push(args[9] === 0 && (args[4] as number) * (args[5] as number) * 4 === previous.array.length ? 'full' : `range ${String((args[4] as number) * (args[5] as number) * 4)}`);
       else if (args[8] === previous.changes.recordsUint) calls.push(`scatter ${String((args[4] as number) * (args[5] as number) * 4 / previous.changes.recordStride)}`);
       return Reflect.apply(original, this, args);
     };

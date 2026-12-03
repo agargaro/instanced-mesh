@@ -134,13 +134,13 @@ function createInstanceBuffer(itemSize: number, capacity: number): InstanceBuffe
   return new (InstanceBuffer as unknown as LegacyInstanceBuffer)(Float32Array, itemSize, capacity);
 }
 
-function readTexture(gl: WebGL2RenderingContext, resource: WebGLTexture, size: number): Float32Array {
+function readTexture(gl: WebGL2RenderingContext, resource: WebGLTexture, width: number, height: number): Float32Array {
   const framebuffer = gl.createFramebuffer();
   const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resource, 0);
-  const pixels = new Float32Array(size * size * 4);
-  gl.readPixels(0, 0, size, size, gl.RGBA, gl.FLOAT, pixels);
+  const pixels = new Float32Array(width * height * 4);
+  gl.readPixels(0, 0, width, height, gl.RGBA, gl.FLOAT, pixels);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
   gl.deleteFramebuffer(framebuffer);
   return pixels;
@@ -219,7 +219,7 @@ async function runUploads(options: UploadOptions): Promise<UploadReport> {
         ? ((renderer as WebGLRenderer).properties.get(texture) as { __webglTexture?: WebGLTexture }).__webglTexture
         : nodeBackend?.get(texture).textureGPU;
       if (resource === undefined) throw new Error('Texture not uploaded');
-      return readTexture(gl, resource, texture.image.width);
+      return readTexture(gl, resource, texture.image.width, texture.image.height);
     };
     await finish();
 
