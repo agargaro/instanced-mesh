@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderProbe } from './render-probe.js';
 import { nodeCompilationProbe } from './node-compilation-probe.js';
 import { instanceIdProbe } from './instance-id-probe.js';
+import { dataTextureProbe } from './data-texture-probe.js';
 import { instanceHistoryProbe, partialHistoryProbe } from './instance-history-probe.js';
 import { shadowSelectionProbe } from './shadow-selection-probe.js';
 import { groupSelectionProbe } from './group-selection-probe.js';
@@ -102,4 +103,10 @@ it.each(['webgl', 'fallback'] as const)('draws the instances selected through th
 it('reads the draw index once per build and the instance color only in diffuse builds on the WebGL fallback', async () => {
   const result = await instanceIdProbe('fallback');
   expect(result).toMatchObject({ backend: 'fallback', drawIndexReads: 1, colorInDiffuseBuild: true, colorInNormalBuild: false });
+});
+
+it('reads data textures without texture matrices or y-flips on the WebGL fallback', async () => {
+  const result = await dataTextureProbe('fallback');
+  expect(result).toMatchObject({ backend: 'fallback', uvTransforms: 0, flips: 0 });
+  expect(result.loads).toBeGreaterThan(0);
 });

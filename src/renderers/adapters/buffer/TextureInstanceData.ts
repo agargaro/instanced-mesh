@@ -1,7 +1,8 @@
 import { DataTexture, FloatType, RGBAFormat } from 'three';
 import type { Node, TextureNode } from 'three/webgpu';
-import { int, ivec2, texture } from 'three/tsl';
+import { int, ivec2 } from 'three/tsl';
 import type { InstanceBuffer, InstanceDataAdapter, InstanceItemReader } from '../../../core/InstanceBuffer.js';
+import { dataTextureNode } from '../../../nodes/DataTextureNode.js';
 
 export interface TextureUploadStrategy {
   uploadRange(texture: DataTexture, start: number, end: number): boolean;
@@ -99,7 +100,7 @@ export class TextureInstanceData implements InstanceDataAdapter {
 
   /** Rows of an item never cross texture rows: its first texel is resolved once and each row is the next texel. */
   public createItemReader(id: Node<'int'>): InstanceItemReader {
-    const node = this._node ??= texture(this.texture);
+    const node = this._node ??= dataTextureNode(this.texture);
     const width = this._widthNode ??= (node.size(int(0)) as Node<'uvec2'>).x.toInt();
     const first = id.mul(this._pixelsPerInstance);
     const y = first.div(width);

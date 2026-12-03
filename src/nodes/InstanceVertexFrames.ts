@@ -1,5 +1,5 @@
 import type { BufferGeometry, Mesh } from 'three';
-import { float, If, int, ivec2, mix, normalLocal, positionLocal, positionPrevious, reference, texture, uniform, vec3, vec4, vertexIndex } from 'three/tsl';
+import { float, If, int, ivec2, mix, normalLocal, positionLocal, positionPrevious, reference, uniform, vec3, vec4, vertexIndex } from 'three/tsl';
 import type { Node, NodeBuilder, NodeFrame, TextureNode } from 'three/webgpu';
 import type { InstanceBuffer } from '../core/InstanceBuffer.js';
 import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
@@ -9,6 +9,7 @@ import { getFrameTexels, getVertexStride } from '../core/VertexFrames.js';
 import { playbackRowSize } from '../utils/animationRecords.js';
 import { morphsInstanceColors } from '../utils/morphAttributes.js';
 import { createFramePair, getFadeWeight } from './AnimationPlayback.js';
+import { dataTextureNode } from './DataTextureNode.js';
 import type { FramePair } from './AnimationPlayback.js';
 import { instanceId } from './InstanceId.js';
 import { createMorphInput, morphColorBase, morphColorSum, sumTargets, updateRelative } from './InstanceMorph.js';
@@ -162,7 +163,7 @@ function getFramesNode(bake: MorphAnimationBake, geometry: BufferGeometry): Text
 
   if (node !== undefined) return node;
 
-  const created: TextureNode = texture(bake.getVertexTexture(geometry));
+  const created = dataTextureNode(bake.getVertexTexture(geometry));
 
   created.onRenderUpdate(() => bake.getVertexTexture(geometry));
   nodes.set(geometry, created);

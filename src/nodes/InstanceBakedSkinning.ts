@@ -1,5 +1,5 @@
 import type { Skeleton } from 'three';
-import { bool, float, If, int, ivec2, reference, texture } from 'three/tsl';
+import { bool, float, If, int, ivec2, reference } from 'three/tsl';
 import type { Node, NodeBuilder, TextureNode } from 'three/webgpu';
 import type { InstanceBuffer, InstanceItemReader } from '../core/InstanceBuffer.js';
 import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
@@ -8,6 +8,7 @@ import { bakeTextureShift, bakeTextureWidth } from '../core/BakeTexture.js';
 import { playbackRowSize } from '../utils/animationRecords.js';
 import type { AffineRows } from './AffineRows.js';
 import { zeroAffineRows } from './AffineRows.js';
+import { dataTextureNode } from './DataTextureNode.js';
 import { createFramePair, getFadeWeight } from './AnimationPlayback.js';
 import type { FramePair } from './AnimationPlayback.js';
 import { instanceId } from './InstanceId.js';
@@ -81,7 +82,7 @@ function getFramesNode(bake: SkeletalAnimationBake): TextureNode {
 
   if (node !== undefined) return node;
 
-  const created = texture(bake.texture).onRenderUpdate(() => bake.texture);
+  const created = dataTextureNode(bake.texture).onRenderUpdate(() => bake.texture);
 
   framesNodes.set(bake, created);
   return created;

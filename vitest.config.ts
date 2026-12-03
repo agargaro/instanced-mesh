@@ -32,7 +32,7 @@ export default defineConfig({
           include: ['tests/browser/**/*.test.ts'],
           exclude: ['tests/browser/webgpu.test.ts', 'tests/browser/buffer-upload-webgpu.test.ts', 'tests/browser/matrix-history-webgpu.test.ts', 'tests/browser/lod-webgpu.test.ts', 'tests/browser/skinning-webgpu.test.ts', 'tests/browser/morph-webgpu.test.ts', 'tests/browser/sorting-webgpu.test.ts', 'tests/browser/color-webgpu.test.ts', 'tests/browser/conversion-webgpu.test.ts', 'tests/browser/uniforms-webgpu.test.ts', 'tests/browser/baked-animation-webgpu.test.ts', 'tests/browser/postprocessing-webgpu.test.ts', 'tests/browser/dispose-webgpu.test.ts', 'tests/browser/morph-animation-webgpu.test.ts', 'tests/browser/copy-webgpu.test.ts'],
           testTimeout: 30000,
-          setupFiles: ['tests/browser/setup/flat-varyings.ts'],
+          setupFiles: ['tests/browser/setup/flat-varyings.ts', 'tests/browser/setup/texel-loads.ts'],
           browser: {
             enabled: true,
             headless: true,
