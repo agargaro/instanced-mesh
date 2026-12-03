@@ -3,6 +3,7 @@ import { renderProbe } from './render-probe.js';
 import { nodeCompilationProbe } from './node-compilation-probe.js';
 import { instanceIdProbe } from './instance-id-probe.js';
 import { dataTextureProbe } from './data-texture-probe.js';
+import { viewMatrixProbe } from './view-matrix-probe.js';
 import { instanceHistoryProbe, partialHistoryProbe } from './instance-history-probe.js';
 import { instanceDrawProbe } from './instance-draw-probe.js';
 import { shadowSelectionProbe } from './shadow-selection-probe.js';
@@ -99,4 +100,10 @@ it('reads data textures without texture matrices on actual WebGPU', async () => 
   const result = await dataTextureProbe('webgpu');
   expect(result).toMatchObject({ backend: 'webgpu', uvTransforms: 0, flips: 0 });
   expect(result.loads).toBeGreaterThan(0);
+});
+
+it('composes the model-view matrices on the CPU unless the material context sets them, on actual WebGPU', async () => {
+  const result = await viewMatrixProbe('webgpu');
+  expect(result).toMatchObject({ backend: 'webgpu', defaultViewProducts: 0 });
+  expect(result.materialViewProducts).toBeGreaterThan(0);
 });

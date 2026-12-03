@@ -22,7 +22,7 @@ describe('setupPosition temporary material state (CPU wrapper contracts)', () =>
   it.each([null, new Node()])('restores positionNode and propagates the original failure (%#)', (positionNode) => {
     const material = new NodeMaterial();
     material.positionNode = positionNode;
-    const input = { object: Object.assign(new Mesh(), { isInstancedMesh2: true, skeleton: null, _boneBuffer: null, _morphBuffer: null, _instanceOwner: { _morphBake: null }, _colorBuffer: null, _uniformLayout: null }) } as unknown as NodeBuilder;
+    const input = { context: {}, object: Object.assign(new Mesh(), { isInstancedMesh2: true, skeleton: null, _boneBuffer: null, _morphBuffer: null, _instanceOwner: { _morphBake: null }, _colorBuffer: null, _uniformLayout: null }) } as unknown as NodeBuilder;
     const failure = new Error('original setup failed');
     const original = vi.spyOn(NodeMaterial.prototype, 'setupPosition').mockImplementation(function (this: NodeMaterial, builder) {
       expect(this).toBe(material);
@@ -52,7 +52,7 @@ describe('setupPosition temporary material state (CPU wrapper contracts)', () =>
     const material = new NodeMaterial();
     const positionNode = new Node();
     material.positionNode = positionNode;
-    const input = { object: Object.assign(new Mesh(), { isInstancedMesh2: true, skeleton: null, _boneBuffer: null, _morphBuffer: null, _instanceOwner: { _morphBake: null }, _colorBuffer: null, _uniformLayout: null }) } as unknown as NodeBuilder;
+    const input = { context: {}, object: Object.assign(new Mesh(), { isInstancedMesh2: true, skeleton: null, _boneBuffer: null, _morphBuffer: null, _instanceOwner: { _morphBake: null }, _colorBuffer: null, _uniformLayout: null }) } as unknown as NodeBuilder;
     vi.spyOn(NodeMaterial.prototype, 'setupPosition').mockImplementation(function (this: NodeMaterial) {
       expect(this.positionNode).toBeNull();
       return positionLocal;
@@ -97,7 +97,7 @@ describe('setupPosition skinning entry (CPU wrapper contracts)', () => {
       isInstancedMesh2: true, skeleton: new Skeleton([]), _boneBuffer: {}, _morphBuffer: null, _animationBuffer: records,
       _instanceOwner: { _morphBake: null, _skeletalBake: bake }, _colorBuffer: null, _uniformLayout: null
     });
-    const input = { object: mesh, geometry } as unknown as NodeBuilder;
+    const input = { context: {}, object: mesh, geometry } as unknown as NodeBuilder;
     vi.spyOn(NodeMaterial.prototype, 'setupPosition').mockImplementation(() => positionLocal);
     try {
       patchSetupPosition();
