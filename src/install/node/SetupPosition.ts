@@ -7,6 +7,7 @@ import { applyDisplacement, instancedTransform } from '../../nodes/InstanceTrans
 import { instancedMorph } from '../../nodes/InstanceMorph.js';
 import { instancedVertexFrames } from '../../nodes/InstanceVertexFrames.js';
 import { instancedSkinning } from '../../nodes/InstanceSkinning.js';
+import { instancedBakedSkinning } from '../../nodes/InstanceBakedSkinning.js';
 import { assignInstanceIdVarying } from '../../nodes/InstanceId.js';
 import { updateInstance } from '../../renderers/adapters/mesh/NodeInstancedMesh2Adapter.js';
 import { isInstancedMesh2 } from '../../utils/isInstancedMesh2.js';
@@ -97,7 +98,11 @@ function applyInstancePosition(builder: NodeBuilder, mesh: InstancedMesh2, isMor
     instancedMorph(builder, mesh);
   }
 
-  if (isSkinned) {
+  const playsSkeletalBake = mesh._animationBuffer !== null && mesh._instanceOwner._skeletalBake !== null;
+
+  if (isSkinned && playsSkeletalBake) {
+    instancedBakedSkinning(builder, mesh);
+  } else if (isSkinned) {
     instancedSkinning(builder, mesh);
   }
 

@@ -129,7 +129,7 @@ Each mesh owns an adapter from the context; native WebGPU and the fallback share
 - The instance color is a vertex varying created by the `setupDiffuseColor` patch, so builds that do not apply the diffuse color (depth, `MeshNormalNodeMaterial`) never read it, as classic materials without `color_fragment`.
 - Graphs do not depend on resource identity: a resize assigns the new resource to the existing node, and three.js rebuilds only the bind group. WGSL storage arrays are runtime-sized, so capacity never changes shader code.
 - Graph inputs change, and the mesh's render objects are disposed, only on creation of the color, pose or morph-weight buffer, a new or removed animation bake or crossfade setting, an `interpolateFrames` change, a new skin influence count, or replacement of a fallback draw-index attribute (cached by render objects as a vertex attribute).
-- `setupPosition` runs the original setup without `positionNode`, without the geometry's morph attributes for morphed draws (so three.js does not apply the mesh-level weights) and without `displacementMap` for morphed or skinned draws, then applies instance morphing (weights, or the vertex frames of a morph bake), skinning, displacement, the instance transform and `positionNode`.
+- `setupPosition` runs the original setup without `positionNode`, without the geometry's morph attributes for morphed draws (so three.js does not apply the mesh-level weights) and without `displacementMap` for morphed or skinned draws, then applies instance morphing (weights, or the vertex frames of a morph bake), skinning (captured poses, or the frames of a skeletal bake), displacement, the instance transform and `positionNode`.
 
 ### Previous-frame matrices
 
