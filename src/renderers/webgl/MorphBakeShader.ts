@@ -2,7 +2,7 @@ import type { WebGLProgramParametersWithUniforms } from 'three';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
 import { nestedRecordSize } from '../../utils/animationRecords.js';
 import type { MorphBakeUniforms, MorphUniforms } from './DrawScope.js';
-import { drawIdAttributeName } from './GLDrawIndices.js';
+import { drawIdGLSL } from './GLDrawIndices.js';
 import { itemTexelGLSL } from './ItemTexel.js';
 import { playbackDeclaration } from './PlaybackShader.js';
 
@@ -202,7 +202,7 @@ function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms
   const rows = bake.recordTexels === 1 ? singleRow : fadedRows;
 
   return `#ifdef USE_MORPHTARGETS${resetMain}
-  {${recordsMain.replace('$RECORD_TEXEL', itemTexelGLSL('texel', morphRecordsUniformName, `int( ${drawIdAttributeName} )`, bake.recordTexels))}${rows}
+  {${recordsMain.replace('$RECORD_TEXEL', itemTexelGLSL('texel', morphRecordsUniformName, drawIdGLSL, bake.recordTexels))}${rows}
   }${capturedMain(morph, bake.relative)}
 #endif`;
 }
@@ -210,6 +210,6 @@ function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms
 function capturedMain(morph: MorphUniforms | null, relative: boolean): string {
   if (morph === null) return noCapturedWeightsMain;
 
-  return capturedWeightsMain.replace('$WEIGHTS_TEXEL', itemTexelGLSL('first', morphsUniformName, `int( ${drawIdAttributeName} )`, morph.texels)).replace('$WEIGHT_COUNT', String(morph.texels * 4))
+  return capturedWeightsMain.replace('$WEIGHTS_TEXEL', itemTexelGLSL('first', morphsUniformName, drawIdGLSL, morph.texels)).replace('$WEIGHT_COUNT', String(morph.texels * 4))
     .replace('$BASE', relative ? '1.0' : '( 1.0 - sum )');
 }

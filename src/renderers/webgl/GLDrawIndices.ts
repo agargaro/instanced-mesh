@@ -13,6 +13,7 @@ export interface GLDrawIndexAttributeJSON {
 
 /** @internal Geometry attribute holding the stable ID of each draw slot, read by the classic instancing shader. */
 export const drawIdAttributeName = 'ezim2Id';
+export const drawIdGLSL = `int( ${drawIdAttributeName} )`;
 
 const elementSize = 4;
 

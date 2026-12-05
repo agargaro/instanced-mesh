@@ -2,7 +2,7 @@ import type { WebGLProgramParametersWithUniforms } from 'three';
 import type { InstanceTextureUniform, MorphBakeUniforms, MorphUniforms, SkinUniforms, UniformUniforms } from './DrawScope.js';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
 import { nestedRecordSize } from '../../utils/animationRecords.js';
-import { drawIdAttributeName } from './GLDrawIndices.js';
+import { drawIdAttributeName, drawIdGLSL } from './GLDrawIndices.js';
 import { itemTexelGLSL } from './ItemTexel.js';
 import { addMorphBakeUniforms, bakedMorphDeclarations, morphsUniformName, replaceBakedMorphChunks } from './MorphBakeShader.js';
 import { playbackDeclaration } from './PlaybackShader.js';
@@ -34,7 +34,7 @@ const morphDeclarations = `uniform highp sampler2D ${morphsUniformName};
 
 const matrixDeclarations = `uniform highp sampler2D ${matricesUniformName};
 in uint ${drawIdAttributeName};
-mat4 ezim2Matrix() {${itemTexelGLSL('ezim2MatrixTexel', matricesUniformName, `int( ${drawIdAttributeName} )`, 3)}
+mat4 ezim2Matrix() {${itemTexelGLSL('ezim2MatrixTexel', matricesUniformName, drawIdGLSL, 3)}
   return transpose( mat4(
     texelFetch( ${matricesUniformName}, ezim2MatrixTexel, 0 ),
     texelFetch( ${matricesUniformName}, ezim2MatrixTexel + ivec2( 1, 0 ), 0 ),
@@ -48,7 +48,7 @@ const matrixMain = `
 const colorVertexDeclarations = `uniform highp sampler2D ${colorsUniformName};
 out vec4 ezim2Color;
 `;
-const colorVertexMain = `${itemTexelGLSL('ezim2ColorTexel', colorsUniformName, `int( ${drawIdAttributeName} )`, 1)}
+const colorVertexMain = `${itemTexelGLSL('ezim2ColorTexel', colorsUniformName, drawIdGLSL, 1)}
   ezim2Color = texelFetch( ${colorsUniformName}, ezim2ColorTexel, 0 );`;
 const colorFragmentDeclarations = `in vec4 ezim2Color;
 `;
@@ -198,7 +198,7 @@ void ezim2Pose( const in float i, out vec4 r0, out vec4 r1, out vec4 r2 ) {
 `;
 
 function poseMain(boneCount: number): string {
-  return `${itemTexelGLSL('ezim2PoseFirst', bonesUniformName, `int( ${drawIdAttributeName} )`, boneCount * 3)}
+  return `${itemTexelGLSL('ezim2PoseFirst', bonesUniformName, drawIdGLSL, boneCount * 3)}
   ezim2PoseTexel = ezim2PoseFirst;`;
 }
 
@@ -268,7 +268,7 @@ function prepareMorphChunks(vertexShader: string): string {
 
 function bakedMain(recordTexels: number): string {
   const main = `
-  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;${itemTexelGLSL('ezim2RecordTexel', recordsUniformName, `int( ${drawIdAttributeName} )`, recordTexels)}
+  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;${itemTexelGLSL('ezim2RecordTexel', recordsUniformName, drawIdGLSL, recordTexels)}
   vec4 ezim2CurrentRow = texelFetch( ${recordsUniformName}, ezim2RecordTexel, 0 );
   ezim2Playback( ezim2CurrentRow, ezim2Clock, ezim2Baked, ezim2First, ezim2Second, ezim2Weight );`;
 
@@ -322,7 +322,7 @@ function morphInstanceVertex(texels: number, relative: boolean): string {
   return `#ifdef USE_MORPHTARGETS
   float morphTargetInfluences[ MORPHTARGETS_COUNT ];
   float morphTargetBaseInfluence = 1.0;
-  {${itemTexelGLSL('first', morphsUniformName, `int( ${drawIdAttributeName} )`, texels)}
+  {${itemTexelGLSL('first', morphsUniformName, drawIdGLSL, texels)}
     vec4 weights = vec4( 0.0 );
     float sum = 0.0;
     for ( int i = 0; i < MORPHTARGETS_COUNT; i ++ ) {

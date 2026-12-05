@@ -142,7 +142,7 @@ describe('data adapter capacity and resources', () => {
     expect(empty.image.width).toBe(1);
     buffer.increaseCapacity(17);
     // Two matrices per row in nine rows.
-    expect(buffer.array.length).toBe(18 * 16);
+    expect(buffer.array).toHaveLength(18 * 16);
     expect(buffer.version).toBe(1);
     expect(resize).toHaveBeenCalledOnce();
     expect(adapter.texture).not.toBe(empty);
@@ -164,7 +164,7 @@ describe('data adapter capacity and resources', () => {
     [0, 0, 0], [1, 1, 1], [7, 2, 4], [16, 2, 8], [17, 2, 9], [91, 4, 23], [9000, 32, 282]
   ])('lays out capacity %i with %i matrices per row in %i rows', (capacity, itemsPerRow, rows) => {
     const { buffer, adapter } = createBuffer(16, capacity, TextureInstanceData);
-    expect(buffer.array.length).toBe(itemsPerRow * 4 * rows * 4);
+    expect(buffer.array).toHaveLength(itemsPerRow * 4 * rows * 4);
     expect(adapter.itemShift).toBe(Math.log2(itemsPerRow || 1));
     if (capacity > 0) expect([adapter.texture.image.width, adapter.texture.image.height]).toEqual([itemsPerRow * 4, rows]);
     const listed: number[] = [];
@@ -307,7 +307,7 @@ describe('data adapter capacity and resources', () => {
       expect(emptyMesh._matrixBuffer.array.length).toBe(0);
       expect(emptyMesh._indexBuffer.array.length).toBe(0);
       expect(mesh._indexBuffer.array.length).toBe(17);
-      expect(mesh._matrixBuffer.array.length).toBe((backend === 'webgpu' ? 17 : 18) * 12);
+      expect(mesh._matrixBuffer.array).toHaveLength((backend === 'webgpu' ? 17 : 18) * 12);
       expect(mesh.capacity).toBe(17);
       expect(mesh._indexBuffer.adapter).toBeInstanceOf(backend === 'webgpu' ? StorageDrawIndices : backend === 'webgl' ? GLDrawIndices : AttributeDrawIndices);
       if (backend === 'webgl') {

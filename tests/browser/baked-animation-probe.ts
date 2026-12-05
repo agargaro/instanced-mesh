@@ -1,4 +1,4 @@
-import type { AnimationActionLoopStyles, BufferGeometry, Material } from 'three';
+import type { AnimationActionLoopStyles, BoxGeometry, BufferGeometry, Material } from 'three';
 import {
   AmbientLight, AnimationClip, AnimationMixer, Bone, DirectionalLight, DoubleSide, Float32BufferAttribute, FloatType, Group, LoopOnce, LoopPingPong,
   LoopRepeat, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, OrthographicCamera, PerspectiveCamera, PlaneGeometry, PointLight,
@@ -8,7 +8,7 @@ import { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu';
 import { mrt, output, positionLocal, vec3, velocity } from 'three/tsl';
 import { InstancedMesh2, SkeletalAnimationBake, instancedUniform, prepareInstancedRenderer, uninstallInstancedRenderer } from '../../src/index.js';
 import { FixedSkinnedMesh, Resources, camera2D, covered, createRig, mismatches, sceneOf, shaderError, stripGeometry, withHarness } from './skinning-probe.js';
-import type { ComparisonResult, SkinBackend } from './skinning-probe.js';
+import type { ComparisonResult, Rig, SkinBackend } from './skinning-probe.js';
 
 /** Bends mid and counter-bends tip in the view plane over 1 s. */
 export const WAVE = new AnimationClip('wave', 1, [
@@ -171,6 +171,14 @@ function nestedReference(id: number, time: number, nearest: boolean): Float32Arr
 
 interface RecordState { _animationBuffer: { uploadedVersion: number } | null }
 
+/** Variants that build their own meshes; the others go through {@link playedCase}. */
+const ownMeshCases: Partial<Record<BakedVariant, (test: BakedCase) => Promise<void>>> = { shared: sharedCase, levels: levelsCase, lod: lodCase };
+
+/** Played variants with their own steps; the others go through {@link timedCase}. */
+const playedCases: Partial<Record<BakedVariant, (test: PlayedCase) => Promise<void>>> = {
+  growth: growthCase, mixed: mixedCase, clips: clipsCase, blend: blendCase, half: halfCase, disposed: disposedCase, crossfade: crossFadeCase, nested: nestedCase
+};
+
 /**
  * Baked instances compared with SkinnedMesh references posed by mixer frames.
  * 'frames': transformed parent, three plays (repeat, ping-pong backwards, once at double speed) at exact frames, at two clock
@@ -190,12 +198,7 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
     const bakes: SkeletalAnimationBake[] = [];
     try {
       const result: BakedResult = { backend: harness.backend, mismatches: [], coverage: [], recordUploads: 0 };
-      const lod = variant === 'lod';
-      const camera = lod ? new PerspectiveCamera(60, 1, 0.1, 50) : camera2D();
-      if (lod) {
-        camera.position.set(0, 0, 4);
-        camera.updateMatrixWorld();
-      }
+      const camera = variant === 'lod' ? lodCamera() : camera2D();
       const compare = async (scene: Scene, expected: Scene): Promise<void> => {
         const actual = await harness.render(scene, camera);
         const pixels = await harness.render(expected, camera);
@@ -208,212 +211,8 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
       const material = resources.add(new MeshBasicMaterial({ color: 0xffffff }));
       const bake = createBake(rig.skeleton, rig.armature, CLIPS, variant === 'half' ? 'half' : 'full');
       bakes.push(bake);
-
-      if (variant === 'shared') {
-        const wide = stripGeometry(resources, 0.5);
-        const red = resources.add(new MeshBasicMaterial({ color: 0xff0000 }));
-        const meshes = [geometry, wide].map((source, index) => {
-          const mesh = resources.mesh(new InstancedMesh2(source, index === 0 ? material : red, { capacity: 1 }));
-          mesh.addInstances(1, (instance) => instance.position.x = index === 0 ? -1 : 1);
-          mesh.initSkeleton(rig.skeleton);
-          mesh.setAnimationBake(bake);
-          mesh.playAnimationAt(0, index, 0.5, 1, LoopOnce);
-          return mesh;
-        });
-        await compare(sceneOf(...meshes), sceneOf(...meshes.map((mesh, index) => reference(mesh, 0, clipPose(CLIPS[index], 0.5)))));
-        return result;
-      }
-
-      if (variant === 'levels') {
-        const meshes = ([0, 1, 2] as const).map((level) => {
-          const count = level === 2 ? 3 : 1;
-          const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: count }));
-          mesh.addInstances(count, (instance, id) => instance.position.x = id === 0 ? level - 1.5 : 20);
-          mesh.initSkeleton(rig.skeleton);
-          mesh.setAnimationBake(bake, level);
-          return mesh;
-        });
-        meshes[0].playAnimationAt(0, 1, 0.5, 1, LoopOnce);
-        meshes[1].animationTime = 1;
-        meshes[1].playAnimationAt(0, 0, 0.25, 1, LoopOnce);
-        meshes[1].playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
-        meshes[1].animationTime = 1.25;
-        nestedPlays(meshes[2]);
-        meshes[2].resizeCapacity(130);
-        meshes[2].addInstances(127, (instance, id) => instance.position.x = id === 129 ? 1.5 : 20);
-        meshes[2].playAnimationAt(129, 0, 0.25, 1, LoopRepeat);
-        meshes[2].animationTime = 1.375;
-        const expected = sceneOf(
-          reference(meshes[0], 0, clipPose(REACH, 0.5)),
-          reference(meshes[1], 0, lerpPoses(clipPose(WAVE, 0.5), clipPose(REACH, 0.5), 0.5)),
-          reference(meshes[2], 0, nestedReference(0, 1.375, false)),
-          reference(meshes[2], 129, bakedPose(WAVE, 0.375))
-        );
-        await compare(sceneOf(...meshes), expected);
-        return result;
-      }
-
-      if (lod) {
-        const red = resources.add(new MeshBasicMaterial({ color: 0xff0000 }));
-        const green = resources.add(new MeshBasicMaterial({ color: 0x00ff00 }));
-        const levelGeometry = stripGeometry(resources, 0.5);
-        const mesh = resources.mesh(new InstancedMesh2(geometry, red, { capacity: 3 }));
-        mesh.addInstances(2, (instance, id) => instance.position.set(id === 0 ? -0.8 : 3, 0, id === 0 ? 0 : -8));
-        mesh.addLOD(levelGeometry, green, 6);
-        mesh.initSkeleton(rig.skeleton);
-        mesh.setAnimationBake(bake);
-        mesh.playAnimationAt(0, 0, 0.75, 1, LoopOnce);
-        mesh.playAnimationAt(1, 1, 0.25, 1, LoopOnce);
-        const expected = (): Scene => sceneOf(
-          reference(mesh, 0, clipPose(WAVE, 0.75), geometry, red),
-          reference(mesh, 1, clipPose(REACH, 0.25), levelGeometry, green)
-        );
-        await compare(sceneOf(mesh), expected());
-        await compare(sceneOf(mesh), expected());
-        return result;
-      }
-
-      const grown = variant === 'growth';
-      const parent = new Group();
-      if (variant !== 'growth') {
-        parent.position.set(0.1, -0.2, 0);
-        parent.rotation.z = 0.15;
-        parent.scale.set(0.9, 1.1, 1);
-      }
-      const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: grown ? 1 : 3 }));
-      parent.add(mesh);
-      mesh.addInstances(grown ? 1 : 3, (instance, id) => instance.position.set(X[id], 0, 0));
-      const detached = variant === 'detached';
-      mesh.initSkeleton(rig.skeleton, true, detached ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined);
-      mesh.setAnimationBake(bake, variant === 'nested' ? 2 : variant === 'crossfade' || variant === 'blend' || variant === 'half' ? 1 : 0);
-      parent.updateMatrixWorld(true);
-      const scene = sceneOf(parent);
-
-      if (grown) {
-        mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
-        for (const capacity of [2, 3, 17, 65]) {
-          mesh.resizeCapacity(capacity);
-          await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5))));
-        }
-        mesh.addInstances(69, (instance, id) => instance.position.set(id === 69 ? X[2] : 20, 0, 0));
-        mesh.playAnimationAt(69, 1, 0.75, 1, LoopOnce);
-        await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 69, clipPose(REACH, 0.75))));
-        return result;
-      }
-
-      if (variant === 'mixed') {
-        mesh.playAnimationAt(0, 1, 0.5, 1, LoopOnce);
-        rig.chain[1].rotation.z = -0.7;
-        rig.chain[2].rotation.z = 0.4;
-        mesh.expandSkinBoundingBox();
-        mesh.setBonesAt(1);
-        const captured = createRig();
-        captured.chain[1].rotation.z = -0.7;
-        captured.chain[2].rotation.z = 0.4;
-        captured.armature.updateMatrixWorld(true);
-        captured.skeleton.update();
-        await compare(scene, sceneOf(
-          reference(mesh, 0, clipPose(REACH, 0.5)), reference(mesh, 1, (captured.skeleton.boneMatrices as Float32Array).slice()), reference(mesh, 2, identityPose())
-        ));
-        return result;
-      }
-
-      if (variant === 'clips') {
-        mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
-        await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 1, identityPose()), reference(mesh, 2, identityPose())));
-        const nod = bake.addClip(NOD, FPS, rig.armature);
-        mesh.playAnimationAt(1, nod, 0.75, 1, LoopOnce);
-        await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 1, clipPose(NOD, 0.75)), reference(mesh, 2, identityPose())));
-        return result;
-      }
-
-      if (variant === 'blend') {
-        mesh.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
-        mesh.blendAnimationAt(0, 1, 0.5, 0.5, 1, LoopOnce);
-        mesh.playAnimationAt(1, 1, 0.75, 1, LoopOnce);
-        mesh.blendAnimationAt(1, 0, 0.25, 0.5, 1, LoopOnce);
-        mesh.blendAnimationAt(2, 1, 0.5, 0.75, 1, LoopOnce);
-        await compare(scene, sceneOf(
-          reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
-          reference(mesh, 1, lerpPoses(clipPose(REACH, 0.75), clipPose(WAVE, 0.5), 0.25)),
-          reference(mesh, 2, lerpPoses(identityPose(), clipPose(REACH, 0.75), 0.5))
-        ));
-        mesh.setAnimationBlendWeightAt(1, 0.75);
-        await compare(scene, sceneOf(
-          reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
-          reference(mesh, 1, lerpPoses(clipPose(REACH, 0.75), clipPose(WAVE, 0.5), 0.75)),
-          reference(mesh, 2, lerpPoses(identityPose(), clipPose(REACH, 0.75), 0.5))
-        ));
-        return result;
-      }
-
-      if (variant === 'half') {
-        mesh.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
-        mesh.playAnimationAt(1, 1, 0.3, 1, LoopOnce);
-        mesh.playAnimationAt(2, 0, 0.5, 1, LoopOnce);
-        mesh.playAnimationAt(2, 1, 0.1, 1, LoopOnce, 0.5);
-        mesh.animationTime = 0.2;
-        const expected = (): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, mesh.getBoneMatricesAt(id, new Float32Array(rig.skeleton.bones.length * 16)))));
-        await compare(scene, expected());
-        mesh.animationTime = 0.35;
-        await compare(scene, expected());
-        return result;
-      }
-
-      if (variant === 'disposed') {
-        for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, id % 2, 0.25 * (id + 1), 1, LoopOnce);
-        const expected = (): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, clipPose(CLIPS[id % 2], 0.25 * (id + 1)))));
-        await compare(scene, expected());
-        bake.dispose();
-        await compare(scene, expected());
-        return result;
-      }
-
-      if (variant === 'crossfade') {
-        mesh.animationTime = 1;
-        mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
-        mesh.playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
-        mesh.playAnimationAt(1, 0, 0.5, 1, LoopOnce);
-        mesh.stopAnimationAt(1, 0.5);
-        mesh.playAnimationAt(2, 1, 0.75, 1, LoopOnce);
-        mesh.animationTime = 1.25;
-        await compare(scene, sceneOf(
-          reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
-          reference(mesh, 1, lerpPoses(clipPose(WAVE, 0.75), identityPose(), 0.5)),
-          reference(mesh, 2, clipPose(REACH, 1))
-        ));
-        mesh.animationTime = 1.625;
-        await compare(scene, sceneOf(reference(mesh, 0, bakedPose(REACH, 0.875)), reference(mesh, 1, identityPose()), reference(mesh, 2, clipPose(REACH, 1))));
-        return result;
-      }
-
-      if (variant === 'nested') {
-        nestedPlays(mesh);
-        const nested = (time: number, nearest: boolean): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedReference(id, time, nearest))));
-        mesh.animationTime = 1.375;
-        await compare(scene, nested(1.375, false));
-        mesh.interpolateFrames = false;
-        mesh.animationTime = 1.4375;
-        await compare(scene, nested(1.4375, true));
-        return result;
-      }
-
-      mesh.animationTime = 2;
-      for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, PLAYS[id].clip, PLAYS[id].time, PLAYS[id].speed, PLAYS[id].loop);
-      const expected = (elapsed: number): Scene => sceneOf(...PLAYS.map((play, id) => reference(mesh, id, bakedPose(CLIPS[play.clip], clipTime(play, elapsed)))));
-      const times = variant === 'interpolated' ? [0.125, 0.875] : [0, 0.25];
-      for (const elapsed of times) {
-        mesh.animationTime = 2 + elapsed;
-        await compare(scene, expected(elapsed));
-        if (variant === 'clock' && elapsed === times[0]) {
-          const records = (mesh as unknown as RecordState)._animationBuffer;
-          const uploaded = records === null ? -1 : records.uploadedVersion;
-          mesh.animationTime = 2.5;
-          await compare(scene, expected(0.5));
-          result.recordUploads = records === null || records.uploadedVersion !== uploaded ? 1 : 0;
-          return result;
-        }
-      }
+      const test: BakedCase = { variant, resources, result, rig, geometry, material, bake, compare };
+      await (ownMeshCases[variant] ?? playedCase)(test);
       return result;
     } finally {
       for (const bake of bakes) bake.dispose();
@@ -422,6 +221,236 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
   });
 }
 
+/** One run of {@link bakedProbe}: `compare` renders a scene and its expected scene and records the result. */
+interface BakedCase {
+  readonly variant: BakedVariant;
+  readonly resources: Resources;
+  readonly result: BakedResult;
+  readonly rig: Rig;
+  readonly geometry: BoxGeometry;
+  readonly material: MeshBasicMaterial;
+  readonly bake: SkeletalAnimationBake;
+  readonly compare: (scene: Scene, expected: Scene) => Promise<void>;
+}
+
+/** A variant played by one mesh under a transformed parent (untransformed for 'growth'). */
+interface PlayedCase extends BakedCase {
+  readonly mesh: InstancedMesh2;
+  readonly scene: Scene;
+}
+
+function lodCamera(): PerspectiveCamera {
+  const camera = new PerspectiveCamera(60, 1, 0.1, 50);
+  camera.position.set(0, 0, 4);
+  camera.updateMatrixWorld();
+  return camera;
+}
+
+async function sharedCase({ resources, rig, geometry, material, bake, compare }: BakedCase): Promise<void> {
+  const wide = stripGeometry(resources, 0.5);
+  const red = resources.add(new MeshBasicMaterial({ color: 0xff0000 }));
+  const meshes = [geometry, wide].map((source, index) => {
+    const mesh = resources.mesh(new InstancedMesh2(source, index === 0 ? material : red, { capacity: 1 }));
+    mesh.addInstances(1, (instance) => instance.position.x = index === 0 ? -1 : 1);
+    mesh.initSkeleton(rig.skeleton);
+    mesh.setAnimationBake(bake);
+    mesh.playAnimationAt(0, index, 0.5, 1, LoopOnce);
+    return mesh;
+  });
+  await compare(sceneOf(...meshes), sceneOf(...meshes.map((mesh, index) => reference(mesh, 0, clipPose(CLIPS[index], 0.5)))));
+}
+
+async function levelsCase({ resources, rig, geometry, material, bake, compare }: BakedCase): Promise<void> {
+  const meshes = ([0, 1, 2] as const).map((level) => {
+    const count = level === 2 ? 3 : 1;
+    const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: count }));
+    mesh.addInstances(count, (instance, id) => instance.position.x = id === 0 ? level - 1.5 : 20);
+    mesh.initSkeleton(rig.skeleton);
+    mesh.setAnimationBake(bake, level);
+    return mesh;
+  });
+  meshes[0].playAnimationAt(0, 1, 0.5, 1, LoopOnce);
+  meshes[1].animationTime = 1;
+  meshes[1].playAnimationAt(0, 0, 0.25, 1, LoopOnce);
+  meshes[1].playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
+  meshes[1].animationTime = 1.25;
+  nestedPlays(meshes[2]);
+  meshes[2].resizeCapacity(130);
+  meshes[2].addInstances(127, (instance, id) => instance.position.x = id === 129 ? 1.5 : 20);
+  meshes[2].playAnimationAt(129, 0, 0.25, 1, LoopRepeat);
+  meshes[2].animationTime = 1.375;
+  const expected = sceneOf(
+    reference(meshes[0], 0, clipPose(REACH, 0.5)),
+    reference(meshes[1], 0, lerpPoses(clipPose(WAVE, 0.5), clipPose(REACH, 0.5), 0.5)),
+    reference(meshes[2], 0, nestedReference(0, 1.375, false)),
+    reference(meshes[2], 129, bakedPose(WAVE, 0.375))
+  );
+  await compare(sceneOf(...meshes), expected);
+}
+
+async function lodCase({ resources, rig, geometry, bake, compare }: BakedCase): Promise<void> {
+  const red = resources.add(new MeshBasicMaterial({ color: 0xff0000 }));
+  const green = resources.add(new MeshBasicMaterial({ color: 0x00ff00 }));
+  const levelGeometry = stripGeometry(resources, 0.5);
+  const mesh = resources.mesh(new InstancedMesh2(geometry, red, { capacity: 3 }));
+  mesh.addInstances(2, (instance, id) => instance.position.set(id === 0 ? -0.8 : 3, 0, id === 0 ? 0 : -8));
+  mesh.addLOD(levelGeometry, green, 6);
+  mesh.initSkeleton(rig.skeleton);
+  mesh.setAnimationBake(bake);
+  mesh.playAnimationAt(0, 0, 0.75, 1, LoopOnce);
+  mesh.playAnimationAt(1, 1, 0.25, 1, LoopOnce);
+  const expected = (): Scene => sceneOf(
+    reference(mesh, 0, clipPose(WAVE, 0.75), geometry, red),
+    reference(mesh, 1, clipPose(REACH, 0.25), levelGeometry, green)
+  );
+  await compare(sceneOf(mesh), expected());
+  await compare(sceneOf(mesh), expected());
+}
+
+function crossFadeLevel(variant: BakedVariant): 0 | 1 | 2 {
+  if (variant === 'nested') return 2;
+  return variant === 'crossfade' || variant === 'blend' || variant === 'half' ? 1 : 0;
+}
+
+async function playedCase(test: BakedCase): Promise<void> {
+  const { variant, resources, rig, geometry, material, bake } = test;
+  const grown = variant === 'growth';
+  const parent = new Group();
+  if (!grown) {
+    parent.position.set(0.1, -0.2, 0);
+    parent.rotation.z = 0.15;
+    parent.scale.set(0.9, 1.1, 1);
+  }
+  const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: grown ? 1 : 3 }));
+  parent.add(mesh);
+  mesh.addInstances(grown ? 1 : 3, (instance, id) => instance.position.set(X[id], 0, 0));
+  const detached = variant === 'detached';
+  mesh.initSkeleton(rig.skeleton, true, detached ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined);
+  mesh.setAnimationBake(bake, crossFadeLevel(variant));
+  parent.updateMatrixWorld(true);
+  await (playedCases[variant] ?? timedCase)({ ...test, mesh, scene: sceneOf(parent) });
+}
+
+async function growthCase({ compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
+  for (const capacity of [2, 3, 17, 65]) {
+    mesh.resizeCapacity(capacity);
+    await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5))));
+  }
+  mesh.addInstances(69, (instance, id) => instance.position.set(id === 69 ? X[2] : 20, 0, 0));
+  mesh.playAnimationAt(69, 1, 0.75, 1, LoopOnce);
+  await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 69, clipPose(REACH, 0.75))));
+}
+
+async function mixedCase({ rig, compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.playAnimationAt(0, 1, 0.5, 1, LoopOnce);
+  rig.chain[1].rotation.z = -0.7;
+  rig.chain[2].rotation.z = 0.4;
+  mesh.expandSkinBoundingBox();
+  mesh.setBonesAt(1);
+  const captured = createRig();
+  captured.chain[1].rotation.z = -0.7;
+  captured.chain[2].rotation.z = 0.4;
+  captured.armature.updateMatrixWorld(true);
+  captured.skeleton.update();
+  await compare(scene, sceneOf(
+    reference(mesh, 0, clipPose(REACH, 0.5)), reference(mesh, 1, (captured.skeleton.boneMatrices as Float32Array).slice()), reference(mesh, 2, identityPose())
+  ));
+}
+
+async function clipsCase({ rig, bake, compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
+  await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 1, identityPose()), reference(mesh, 2, identityPose())));
+  const nod = bake.addClip(NOD, FPS, rig.armature);
+  mesh.playAnimationAt(1, nod, 0.75, 1, LoopOnce);
+  await compare(scene, sceneOf(reference(mesh, 0, clipPose(WAVE, 0.5)), reference(mesh, 1, clipPose(NOD, 0.75)), reference(mesh, 2, identityPose())));
+}
+
+async function blendCase({ compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
+  mesh.blendAnimationAt(0, 1, 0.5, 0.5, 1, LoopOnce);
+  mesh.playAnimationAt(1, 1, 0.75, 1, LoopOnce);
+  mesh.blendAnimationAt(1, 0, 0.25, 0.5, 1, LoopOnce);
+  mesh.blendAnimationAt(2, 1, 0.5, 0.75, 1, LoopOnce);
+  await compare(scene, sceneOf(
+    reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
+    reference(mesh, 1, lerpPoses(clipPose(REACH, 0.75), clipPose(WAVE, 0.5), 0.25)),
+    reference(mesh, 2, lerpPoses(identityPose(), clipPose(REACH, 0.75), 0.5))
+  ));
+  mesh.setAnimationBlendWeightAt(1, 0.75);
+  await compare(scene, sceneOf(
+    reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
+    reference(mesh, 1, lerpPoses(clipPose(REACH, 0.75), clipPose(WAVE, 0.5), 0.75)),
+    reference(mesh, 2, lerpPoses(identityPose(), clipPose(REACH, 0.75), 0.5))
+  ));
+}
+
+async function halfCase({ rig, compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
+  mesh.playAnimationAt(1, 1, 0.3, 1, LoopOnce);
+  mesh.playAnimationAt(2, 0, 0.5, 1, LoopOnce);
+  mesh.playAnimationAt(2, 1, 0.1, 1, LoopOnce, 0.5);
+  mesh.animationTime = 0.2;
+  const expected = (): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, mesh.getBoneMatricesAt(id, new Float32Array(rig.skeleton.bones.length * 16)))));
+  await compare(scene, expected());
+  mesh.animationTime = 0.35;
+  await compare(scene, expected());
+}
+
+async function disposedCase({ bake, compare, mesh, scene }: PlayedCase): Promise<void> {
+  for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, id % 2, 0.25 * (id + 1), 1, LoopOnce);
+  const expected = (): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, clipPose(CLIPS[id % 2], 0.25 * (id + 1)))));
+  await compare(scene, expected());
+  bake.dispose();
+  await compare(scene, expected());
+}
+
+async function crossFadeCase({ compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.animationTime = 1;
+  mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+  mesh.playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
+  mesh.playAnimationAt(1, 0, 0.5, 1, LoopOnce);
+  mesh.stopAnimationAt(1, 0.5);
+  mesh.playAnimationAt(2, 1, 0.75, 1, LoopOnce);
+  mesh.animationTime = 1.25;
+  await compare(scene, sceneOf(
+    reference(mesh, 0, lerpPoses(clipPose(WAVE, 0.25), clipPose(REACH, 0.5), 0.5)),
+    reference(mesh, 1, lerpPoses(clipPose(WAVE, 0.75), identityPose(), 0.5)),
+    reference(mesh, 2, clipPose(REACH, 1))
+  ));
+  mesh.animationTime = 1.625;
+  await compare(scene, sceneOf(reference(mesh, 0, bakedPose(REACH, 0.875)), reference(mesh, 1, identityPose()), reference(mesh, 2, clipPose(REACH, 1))));
+}
+
+async function nestedCase({ compare, mesh, scene }: PlayedCase): Promise<void> {
+  nestedPlays(mesh);
+  const nested = (time: number, nearest: boolean): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedReference(id, time, nearest))));
+  mesh.animationTime = 1.375;
+  await compare(scene, nested(1.375, false));
+  mesh.interpolateFrames = false;
+  mesh.animationTime = 1.4375;
+  await compare(scene, nested(1.4375, true));
+}
+
+/** Plays of {@link PLAYS} at two clock values; 'clock' then advances only the clock and counts record uploads. */
+async function timedCase({ variant, result, compare, mesh, scene }: PlayedCase): Promise<void> {
+  mesh.animationTime = 2;
+  for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, PLAYS[id].clip, PLAYS[id].time, PLAYS[id].speed, PLAYS[id].loop);
+  const expected = (elapsed: number): Scene => sceneOf(...PLAYS.map((play, id) => reference(mesh, id, bakedPose(CLIPS[play.clip], clipTime(play, elapsed)))));
+  const times = variant === 'interpolated' ? [0.125, 0.875] : [0, 0.25];
+  for (const elapsed of times) {
+    mesh.animationTime = 2 + elapsed;
+    await compare(scene, expected(elapsed));
+    if (variant === 'clock' && elapsed === times[0]) {
+      const records = (mesh as unknown as RecordState)._animationBuffer;
+      const uploaded = records === null ? -1 : records.uploadedVersion;
+      mesh.animationTime = 2.5;
+      await compare(scene, expected(0.5));
+      result.recordUploads = records === null || records.uploadedVersion !== uploaded ? 1 : 0;
+      return;
+    }
+  }
+}
 /**
  * Lit normals of baked instances: the strip bends toward the camera, lit by a directional light. Tolerance 2/255 per channel, as
  * for captured poses: normals reach the light through different float32 matrix chains.

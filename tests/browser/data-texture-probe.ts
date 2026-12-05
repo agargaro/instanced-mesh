@@ -87,12 +87,12 @@ export async function dataTextureProbe(backend: 'webgpu' | 'fallback'): Promise<
 
     const scene = new Scene().add(skinnedMesh, morphedMesh);
     const shaders: string[] = [];
-    for (let i = 0; i < meshes.length; i++) {
-      shaders.push((await renderer.debug.getShaderAsync(scene, camera, meshes[i])).vertexShader ?? '');
+    for (const mesh of meshes) {
+      shaders.push((await renderer.debug.getShaderAsync(scene, camera, mesh)).vertexShader ?? '');
     }
     return countReads(backend, shaders);
   } finally {
-    for (let i = 0; i < meshes.length; i++) meshes[i].dispose();
+    for (const mesh of meshes) mesh.dispose();
     uninstallInstancedRenderer();
     renderer.setRenderTarget(null);
     skeletalBake.dispose();
