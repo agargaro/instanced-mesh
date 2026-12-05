@@ -834,6 +834,52 @@ describe('skin box override', () => {
     expectBoxClose(mesh.getCullingBox(), mesh.skinBoundingBox as Box3);
   });
 
+  it('rebuilds the BVH when computeSkinBoundingBoxFromClips declares more poses', () => {
+    const { mesh, rig } = bent();
+    mesh.updateMatrixWorld();
+    mesh.computeBVH();
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    mesh.computeSkinBoundingBoxFromClips([new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])])], 2, false, rig.armature);
+    expect((mesh.skinBoundingBox as Box3).max.y).toBeGreaterThan(10);
+    expect(rebuild).toHaveBeenCalledOnce();
+    expectBoxClose(mesh.getCullingBox(), mesh.skinBoundingBox as Box3);
+  });
+
+  it('stops following a bake removed by initSkeleton with another skeleton', () => {
+    const { mesh, rig } = bent();
+    const bake = new SkeletalAnimationBake(rig.skeleton);
+    bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
+    mesh.setAnimationBake(bake);
+    mesh.initSkeleton(createRig().skeleton);
+    expect(mesh.animationBake).toBeNull();
+    const box = (mesh.skinBoundingBox as Box3).clone();
+    const version = mesh._selectionVersion;
+    bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
+    expect(mesh._selectionVersion).toBe(version);
+    expect(mesh.skinBoundingBox?.equals(box)).toBe(true);
+  });
+
+  it('includes frames added later with the bounds method of each mesh playing the bake, with or without crossfade', () => {
+    const { mesh: hull, rig } = bent();
+    const { mesh: exact } = bent();
+    const bake = new SkeletalAnimationBake(rig.skeleton);
+    bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
+    hull.setAnimationBake(bake, true);
+    exact.setAnimationBake(bake, false, true);
+    bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
+    const { mesh: hullReference } = bent();
+    const { mesh: exactReference } = bent();
+    hullReference.setAnimationBake(bake, true);
+    exactReference.setAnimationBake(bake, false, true);
+    expect(hull.animationCrossFade).toBe(true);
+    expect((hull.skinBoundingBox as Box3).max.y).toBeGreaterThan(10);
+    expect(hull.skinBoundingBox?.equals(hullReference.skinBoundingBox as Box3)).toBe(true);
+    expect(exact.skinBoundingBox?.equals(exactReference.skinBoundingBox as Box3)).toBe(true);
+    expect(hull.skinBoundingBox?.containsBox(exact.skinBoundingBox as Box3)).toBe(true);
+    expectBoxClose(hull.getCullingBox(), hullReference.getCullingBox());
+    expectBoxClose(exact.getCullingBox(), exactReference.getCullingBox());
+  });
+
   it('keeps the sphere boxes of a centered skin box until the box changes', () => {
     const { mesh } = bent();
     const box = new Box3(new Vector3(-1, -2, -1), new Vector3(1, 2, 1));

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  Bone, Box3, Float32BufferAttribute, Group, LoopOnce, LoopPingPong, LoopRepeat, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, Raycaster, Skeleton,
-  Sphere, Uint16BufferAttribute, Vector3
+  Bone, Box3, Float32BufferAttribute, Group, LoopOnce, LoopPingPong, LoopRepeat, MathUtils, Matrix4, Mesh, MeshBasicMaterial, OrthographicCamera, PerspectiveCamera,
+  Raycaster, Skeleton, Sphere, Uint16BufferAttribute, Vector3
 } from 'three';
 import type { AnimationActionLoopStyles, AnimationClip, BufferGeometry, Intersection, Material } from 'three';
 import { InstancedMesh2, MorphAnimationBake, SkeletalAnimationBake, uninstallInstancedRenderer } from '../../src/index.js';
@@ -594,6 +594,69 @@ describe('morph baked bounds', () => {
     mesh.geometry = wide;
     expect(mesh.getCullingBox().equals(reference.getCullingBox())).toBe(true);
     expect(mesh.getCullingSphere().equals(reference.getCullingSphere())).toBe(true);
+  });
+
+  it('stops updating a disposed mesh and its released geometry until setAnimationBake registers it again', () => {
+    const geometry = geometryOf();
+    const mesh = create(geometry, {}, 1);
+    const library = bakeOf(geometry);
+    library.addClip(swayClip(), 4);
+    mesh.setAnimationBake(library);
+    const other = geometryOf({ width: 0.2 });
+    const live = create(other, {}, 1);
+    live.setAnimationBake(library);
+    const built = (library as unknown as { _built: Array<{ geometry: BufferGeometry }> })._built;
+    mesh.dispose();
+    geometry.dispose();
+    const version = mesh._selectionVersion;
+    library.addClip(reachClip(), 4);
+    expect(mesh._selectionVersion).toBe(version);
+    expect(built.map((frames) => frames.geometry)).toEqual([other]);
+    expectContains(live.getCullingBox(), morphedVertices(other, mixerWeights(reachClip(), 1, other)));
+
+    mesh.setAnimationBake(library);
+    const reach = morphedVertices(geometry, mixerWeights(reachClip(), 1, geometry));
+    expectContains(mesh.getCullingBox(), reach);
+    const registered = mesh._selectionVersion;
+    library.addClip(pulseClip(), 10);
+    expect(mesh._selectionVersion).toBeGreaterThan(registered);
+  });
+
+  /** Perspective camera looking down -z whose frustum crosses z = 0 in a 0.5 x 2 window centered at (x, 0.5). */
+  function perspectiveWindow(x: number): PerspectiveCamera {
+    const camera = new PerspectiveCamera(2 * MathUtils.radToDeg(Math.atan(0.2)), 0.25, 0.1, 20);
+    camera.position.set(x, 0.5, 5);
+    camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
+    return camera;
+  }
+
+  it.each([false, true])('culls LOD levels by frames added later through the BVH (shadow=%s)', (shadow) => {
+    const geometry = geometryOf();
+    const mesh = create(geometry, { capacity: 8 }, 2);
+    mesh.addLOD(geometryOf({ width: 0.2 }), material(), 10);
+    mesh.addShadowLOD(geometryOf({ width: 0.1 }));
+    const library = bakeOf(geometry);
+    library.addClip(swayClip(), 4);
+    mesh.setAnimationBake(library);
+    mesh.updateMatrixWorld();
+    mesh.computeBVH();
+    const camera = perspectiveWindow(3.75);
+    const cameraLOD = shadow ? perspectiveWindow(3.75) : camera;
+    const info = mesh.LODInfo as NonNullable<InstancedMesh2['LODInfo']>;
+    const levels = (shadow ? info.shadowRender : info.render)?.levels ?? [];
+    const drawn = (): number => levels.reduce((sum, level) => sum + level.object.count, 0);
+    expect(levels.length).toBeGreaterThan(0);
+    mesh.performFrustumCulling(camera, cameraLOD);
+    expect(drawn()).toBe(0);
+    library.addClip(reachClip(), 4);
+    const bvh = mesh.bvh as NonNullable<InstancedMesh2['bvh']>;
+    const rebuild = vi.spyOn(bvh, 'create');
+    const culling = vi.spyOn(bvh, 'frustumCullingLOD');
+    mesh.performFrustumCulling(camera, cameraLOD);
+    expect(drawn()).toBe(2);
+    expect(culling).toHaveBeenCalledOnce();
+    expect(rebuild).not.toHaveBeenCalled();
   });
 });
 

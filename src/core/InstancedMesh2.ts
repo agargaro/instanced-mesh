@@ -132,7 +132,7 @@ export class InstancedMesh2<
   /** Inverse of `bindMatrix`, set with it. */
   public get bindMatrixInverse(): Matrix4 { return getBindMatrices(this._instanceOwner)[1]; }
 
-  /** Box of every declared pose in pose space, used instead of the geometry bounds; `null` without skeleton. */
+  /** Read-only box of every declared pose in pose space, used instead of the geometry bounds; `null` without skeleton. */
   public get skinBoundingBox(): Box3 | null {
     const owner = this._instanceOwner;
     const bounds = owner._skinBounds;

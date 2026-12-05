@@ -86,6 +86,7 @@ export class MorphAnimationBake {
     const frameCount = getSampledFrameCount(clip, framesPerSecond);
 
     checkTracks(clip, root, this.mesh);
+    this.prepareOwnerFrames();
     this.checkTexels(frameCount);
     sampleClip(this.mesh, root, clip, frameCount, this.targetCount, this.reserveFrames(frameCount), this.frameCount * this.targetCount);
     this.extendVertexFrames(this.frameCount + frameCount);
@@ -103,6 +104,7 @@ export class MorphAnimationBake {
 
     const length = frameCount * this.targetCount;
 
+    this.prepareOwnerFrames();
     this.checkTexels(frameCount);
     if (frames.length < length) throw new RangeError('"frames" must contain targetCount weights per frame.');
     checkFiniteValues(frames, length);
@@ -264,6 +266,14 @@ export class MorphAnimationBake {
 
     this._owners.refresh();
     return index;
+  }
+
+  private prepareOwnerFrames(): void {
+    const owners = this._owners.collect();
+
+    for (let i = 0, l = owners.length; i < l; i++) {
+      this.prepareVertexFrames(owners[i].geometry);
+    }
   }
 
   private checkTexels(frameCount: number): void {

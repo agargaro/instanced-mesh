@@ -12,9 +12,10 @@ export class BakeOwners {
     this._refs.delete(ref);
   }
 
-  /** Recomputes the bounds of every mesh still alive, after frames were added to the bake; forgets collected meshes. */
-  public refresh(): void {
+  /** Meshes still alive; forgets collected meshes. */
+  public collect(): InstancedMesh2[] {
     const refs = Array.from(this._refs);
+    const owners: InstancedMesh2[] = [];
 
     for (let i = 0, l = refs.length; i < l; i++) {
       const owner = refs[i].deref();
@@ -22,8 +23,19 @@ export class BakeOwners {
       if (owner === undefined) {
         this._refs.delete(refs[i]);
       } else {
-        owner.refreshBakeBounds();
+        owners.push(owner);
       }
+    }
+
+    return owners;
+  }
+
+  /** Recomputes the bounds of every mesh still alive, after frames were added to the bake. */
+  public refresh(): void {
+    const owners = this.collect();
+
+    for (let i = 0, l = owners.length; i < l; i++) {
+      owners[i].refreshBakeBounds();
     }
   }
 }

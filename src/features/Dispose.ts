@@ -12,6 +12,7 @@ InstancedMesh2.prototype.disposeResources = function (this: InstancedMesh2) {
   this._indexBuffer.adapter.dispose();
   if (this._lodOwner !== null) return;
 
+  unregisterBakeOwner(this);
   this._matrixBuffer.adapter.dispose();
   disposeBuffer(this._colorBuffer);
   disposeBuffer(this._boneBuffer);
@@ -20,6 +21,14 @@ InstancedMesh2.prototype.disposeResources = function (this: InstancedMesh2) {
   disposeBuffer(this._animationBuffer);
   disposeLevels(this);
 };
+
+function unregisterBakeOwner(mesh: InstancedMesh2): void {
+  const ref = mesh._bakeOwnerRef;
+
+  if (ref !== null) {
+    mesh.animationBake?._owners.delete(ref);
+  }
+}
 
 function disposeBuffer(buffer: InstanceBuffer | null): void {
   if (buffer !== null) {
