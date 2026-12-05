@@ -29,7 +29,8 @@ function layoutOf(mesh: InstancedMesh2): string {
   const sizes = [mesh._matrixBuffer, mesh._colorBuffer];
   let layout = '';
   for (const buffer of sizes) {
-    const image = (buffer?.adapter as TextureInstanceData).texture.image;
+    if (buffer === null) throw new Error('Missing instance buffer.');
+    const image = (buffer.adapter as TextureInstanceData).texture.image;
     layout += `${layout === '' ? '' : ', '}${String(image.width)}x${String(image.height)}`;
   }
   return layout;
