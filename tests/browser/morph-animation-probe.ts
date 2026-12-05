@@ -546,6 +546,12 @@ async function nestedCase({ geometry, compare, mesh, scene, references }: Played
   await compare(scene, references(...[0, 1, 2].map((id) => nestedWeights(id, 1.4375, geometry, CAPTURED, true))));
 }
 
+/** Clock values after the plays start: halfway between frames, or at frames (the second one a frame for 'half'). */
+function sampleTimes(variant: MorphAnimationVariant): number[] {
+  if (variant === 'interpolated' || variant === 'absolute' || variant === 'nearest') return [0.125, 0.875];
+  return variant === 'half' ? [0, 0.125] : [0, 0.25];
+}
+
 /** Plays of {@link PLAYS} at two clock values; 'clock' then advances only the clock and counts record uploads. */
 async function timedCase({ variant, result, geometry, compare, mesh, scene, references }: PlayedCase): Promise<void> {
   if (variant === 'nearest') mesh.interpolateFrames = false;
@@ -553,8 +559,7 @@ async function timedCase({ variant, result, geometry, compare, mesh, scene, refe
   for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, PLAYS[id].clip, PLAYS[id].time, PLAYS[id].speed, PLAYS[id].loop);
   const weightsAt = variant === 'nearest' ? nearestWeights : bakedWeights;
   const expected = (elapsed: number): Scene => references(...PLAYS.map((play) => weightsAt(CLIPS[play.clip], clipTime(play, elapsed), geometry)));
-  const halfway = variant === 'interpolated' || variant === 'absolute' || variant === 'nearest';
-  const times = halfway ? [0.125, 0.875] : variant === 'half' ? [0, 0.125] : [0, 0.25];
+  const times = sampleTimes(variant);
   for (const elapsed of times) {
     mesh.animationTime = 2 + elapsed;
     await compare(scene, expected(elapsed));
