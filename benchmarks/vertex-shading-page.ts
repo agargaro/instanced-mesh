@@ -12,13 +12,15 @@ export type ShadingBackend = 'webgl' | 'fallback' | 'webgpu';
 /**
  * Shading paths: `transform` (matrix and color, unlit), `transform-lit` (matrix, color and normals, Lambert), `morph` (8 position and normal targets), `morph-colors` (and RGBA color
  * targets), `morph-baked` (vertex frames of a morph bake of the same targets), `morph-baked-fade` (and a held blend with a second
- * clip), `morph-baked-half` (half-float vertex frames), `morph-baked-weights` (and weight storage, every instance playing),
+ * clip), `morph-baked-fade-nested` (crossfade level 2, three clips blended by nested fades), `morph-baked-half` (half-float vertex frames), `morph-baked-weights` (and weight storage, every instance playing),
  * `morph-baked-64` (a morph bake of 64 targets), `morph-baked-weights-64` (both), `skin-pose` (captured poses, 4 influences), `skin-baked` (baked frames),
- * `skin-crossfade` (baked frames blended with a held clip), `uniforms` (four per-instance material uniforms on layers of full-screen
+ * `skin-crossfade` (baked frames blended with a held clip), `skin-crossfade-nested` (crossfade level 2, three clips blended by nested
+ * fades), `uniforms` (four per-instance material uniforms on layers of full-screen
  * quads, fragment-bound).
  */
-export type ShadingCaseName = 'transform' | 'transform-lit' | 'morph' | 'morph-colors' | 'morph-baked' | 'morph-baked-fade' | 'morph-baked-half'
-  | 'morph-baked-weights' | 'morph-baked-64' | 'morph-baked-weights-64' | 'skin-pose' | 'skin-baked' | 'skin-crossfade' | 'uniforms';
+export type ShadingCaseName = 'transform' | 'transform-lit' | 'morph' | 'morph-colors' | 'morph-baked' | 'morph-baked-fade' | 'morph-baked-fade-nested'
+  | 'morph-baked-half' | 'morph-baked-weights' | 'morph-baked-64' | 'morph-baked-weights-64' | 'skin-pose' | 'skin-baked' | 'skin-crossfade'
+  | 'skin-crossfade-nested' | 'uniforms';
 
 export interface ShadingOptions {
   backend: ShadingBackend;
@@ -84,8 +86,8 @@ interface Fixture {
 }
 
 const CASES: readonly ShadingCaseName[] = [
-  'transform', 'transform-lit', 'morph', 'morph-colors', 'morph-baked', 'morph-baked-fade', 'morph-baked-half', 'morph-baked-weights', 'morph-baked-64',
-  'morph-baked-weights-64', 'skin-pose', 'skin-baked', 'skin-crossfade', 'uniforms'
+  'transform', 'transform-lit', 'morph', 'morph-colors', 'morph-baked', 'morph-baked-fade', 'morph-baked-fade-nested', 'morph-baked-half', 'morph-baked-weights',
+  'morph-baked-64', 'morph-baked-weights-64', 'skin-pose', 'skin-baked', 'skin-crossfade', 'skin-crossfade-nested', 'uniforms'
 ];
 const DELTA = 1 / 60;
 const TARGETS = 8;
@@ -278,7 +280,7 @@ function createFixture(library: LibraryModule, name: ShadingCaseName, options: S
   placeGrid(mesh, count, columns, rows);
   scene.add(mesh);
   configureFixture(library, name, mesh, count);
-  const animated = name === 'skin-baked' || name === 'skin-crossfade' || name.startsWith('morph-baked');
+  const animated = name === 'skin-baked' || name.startsWith('skin-crossfade') || name.startsWith('morph-baked');
 
   return { name, scene, camera: createCamera(columns, rows), mesh, vertices: geometry.getAttribute('position').count * count, animated };
 }
@@ -323,11 +325,17 @@ function configureMorphBake(library: LibraryModule, name: ShadingCaseName, mesh:
   source.name = 'sphere';
   const bake = new Bake(source, { precision: name === 'morph-baked-half' ? 'half' : 'full' });
   const crossFade = name === 'morph-baked-fade';
+  const nested = name === 'morph-baked-fade-nested';
   const targets = targetCount(name);
 
   bake.addClip(createMorphClip(0, targets), 30);
   bake.addClip(createMorphClip(4, targets), 30);
-  mesh.setAnimationBake(bake, crossFade ? 1 : 0);
+  mesh.setAnimationBake(bake, nested ? 2 : crossFade ? 1 : 0);
+
+  if (nested) {
+    playNested(mesh, count, [0, 1, 0]);
+    return;
+  }
 
   if (name.startsWith('morph-baked-weights')) {
     source.morphTargetInfluences = new Array<number>(targets).fill(0.5);
@@ -338,6 +346,23 @@ function configureMorphBake(library: LibraryModule, name: ShadingCaseName, mesh:
     mesh.playAnimationAt(id, 0, (id % 20) * 0.05, 1, LoopRepeat);
     if (crossFade) mesh.blendAnimationAt(id, 1, 0.5, 0.3, 0.7, LoopRepeat);
   }
+}
+
+/** Seconds of the nested fades: longer than any run, so no fade ends while measuring. */
+const NESTED_FADE = 1000;
+
+/**
+ * Every instance plays `clips[0]`, fades to `clips[1]` and, 0.25 s later, to `clips[2]` at other phases: with crossfade level 2 each
+ * vertex blends three clips (current, previous and oldest) for the whole run.
+ */
+function playNested(mesh: InstancedMesh2, count: number, clips: readonly number[]): void {
+  mesh.animationTime = 0;
+  for (let id = 0; id < count; id++) {
+    mesh.playAnimationAt(id, clips[0], (id % 20) * 0.05, 1, LoopRepeat);
+    mesh.playAnimationAt(id, clips[1], (id % 13) * 0.07, 1, LoopRepeat, NESTED_FADE);
+  }
+  mesh.animationTime = 0.25;
+  for (let id = 0; id < count; id++) mesh.playAnimationAt(id, clips[2], (id % 7) * 0.11, 1, LoopRepeat, NESTED_FADE);
 }
 
 function configureSkin(library: LibraryModule, name: ShadingCaseName, mesh: InstancedMesh2, count: number): void {
@@ -356,9 +381,15 @@ function configureSkin(library: LibraryModule, name: ShadingCaseName, mesh: Inst
 
   const bake = new library.SkeletalAnimationBake(rig.skeleton);
   const crossFade = name === 'skin-crossfade';
+  const nested = name === 'skin-crossfade-nested';
 
   bake.addClip(createClip(), 30, rig.root);
-  mesh.setAnimationBake(bake, crossFade ? 1 : 0);
+  mesh.setAnimationBake(bake, nested ? 2 : crossFade ? 1 : 0);
+
+  if (nested) {
+    playNested(mesh, count, [0, 0, 0]);
+    return;
+  }
 
   for (let id = 0; id < count; id++) {
     mesh.playAnimationAt(id, 0, (id % 20) * 0.05, 1, LoopRepeat);

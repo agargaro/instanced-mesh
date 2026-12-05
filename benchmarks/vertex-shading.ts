@@ -78,7 +78,10 @@ const options = {
   cases: (process.env['VERTEX_BENCH_CASES'] ?? '').split(',').map((name) => name.trim()).filter((name) => name.length > 0) as ShadingCaseName[]
 };
 const args = (process.env['VERTEX_BENCH_BROWSER_ARGS'] ?? '--enable-unsafe-webgpu --use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist').split(' ').filter((arg) => arg.length > 0);
-const server = await createServer({ configFile: false, root: resolve('.'), logLevel: 'error', server: { port: 0, strictPort: false } });
+// Scanning only the benchmark page keeps examples with uninstalled imports from failing the scan and reloading the page mid-run.
+const server = await createServer({
+  configFile: false, root: resolve('.'), logLevel: 'error', optimizeDeps: { entries: ['benchmarks/vertex-shading.html'] }, server: { port: 0, strictPort: false }
+});
 await server.listen();
 const reports: ShadingReport[] = [];
 let browserVersion = '';
