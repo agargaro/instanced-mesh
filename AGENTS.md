@@ -42,6 +42,7 @@ TypeScript rewrite of `@three.ez/instanced-mesh` for three.js 0.187.0, supportin
 - Never claim a speedup without a before/after measurement on the affected path. CPU time around `renderer.render` is not GPU time.
 - A before/after targets about 5 minutes: three alternating pairs of reduced runs of the affected cases only; longer runs only for inconclusive cases, and ask before exceeding 15 minutes ([benchmarks/README.md](benchmarks/README.md#beforeafter)).
 - Shaders that run on WebGL (classic and fallback) never use `flat` varyings, as in three.js: ANGLE emulates the last-vertex provoking convention on D3D11 at a large GPU cost. Per-instance values cross stages as interpolated floats; integers are converted back with `+ 0.5` before truncation, exact only below 2^24.
+- Shaders never divide integers (`/`, `%`) by a value known only at run time, such as a texture size or a uniform: GPUs have no integer division instruction and emulate it with a long sequence on every vertex or fragment. Lay data out so addresses use shifts and masks (a power-of-two number of items per texture row), or divide by a compile-time constant, which compilers turn into a multiplication.
 
 ### V8
 

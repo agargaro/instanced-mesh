@@ -1,5 +1,5 @@
 import type { BufferAttribute, DataTexture, Material, Object3D } from 'three';
-import type { NodeFrame } from 'three/webgpu';
+import type { Node, NodeFrame } from 'three/webgpu';
 
 export interface RendererTypeFlags {
   readonly isWebGLRenderer?: boolean;
@@ -45,6 +45,11 @@ export interface NodeRenderObject {
   object: Object3D;
   onObjectDispose: () => void;
   dispose(): void;
+}
+
+export interface NodeBuilderViewMatrices {
+  modelViewMatrix?: Node<'mat4'>;
+  modelNormalViewMatrix?: Node<'mat3'>;
 }
 
 export interface NodeRendererInternals {

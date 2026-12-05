@@ -51,13 +51,13 @@ function gpuTexture(renderer: WebGLRenderer | WebGPURenderer, texture: DataTextu
 }
 
 /** Reads the GPU texture back as raw float bits through a temporary framebuffer, restoring the read binding. */
-function readBits(gl: WebGL2RenderingContext, resource: WebGLTexture): Uint32Array {
+function readBits(gl: WebGL2RenderingContext, resource: WebGLTexture, columns = width, rows = width): Uint32Array {
   const previous = gl.getParameter(gl.READ_FRAMEBUFFER_BINDING) as WebGLFramebuffer | null;
   const framebuffer = gl.createFramebuffer();
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, framebuffer);
   gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, resource, 0);
-  const pixels = new Float32Array(width * width * 4);
-  gl.readPixels(0, 0, width, width, gl.RGBA, gl.FLOAT, pixels);
+  const pixels = new Float32Array(columns * rows * 4);
+  gl.readPixels(0, 0, columns, rows, gl.RGBA, gl.FLOAT, pixels);
   gl.bindFramebuffer(gl.READ_FRAMEBUFFER, previous);
   gl.deleteFramebuffer(framebuffer);
   return new Uint32Array(pixels.buffer);
@@ -82,11 +82,10 @@ function linkProgram(gl: WebGL2RenderingContext): WebGLProgram {
 }
 
 /** Uploads the texture once through a draw, as an application does, and returns the buffer and its texture. */
-async function createData(renderer: WebGLRenderer | WebGPURenderer, itemSize: number) {
-  const buffer = new InstanceBuffer(itemSize, width * width * 4 / itemSize);
+async function createData(renderer: WebGLRenderer | WebGPURenderer, itemSize: number, capacity = width * width * 4 / itemSize) {
+  const buffer = new InstanceBuffer(itemSize, capacity);
   buffer.prepare();
   const adapter = buffer.adapter as TextureInstanceData;
-  expect(adapter.rowCount).toBe(width);
   const texture = adapter.texture;
   const texel = uniform(0, 'int');
   const material = renderer instanceof WebGLRenderer
@@ -141,14 +140,15 @@ it.each([
   const { renderer, gl } = await install(mode);
   const data = await createData(renderer, itemSize);
   try {
+    expect([data.texture.image.width, data.texture.image.height]).toEqual([width, width]);
     const transfers = vi.spyOn(gl, 'texSubImage2D');
-    const draws = vi.spyOn(gl, 'drawArrays');
+    const draws = vi.spyOn(gl, 'drawArraysInstanced');
     const ids = dirtyIds.map((id) => Math.min(id, data.buffer.array.length / itemSize - 1));
     writeSpecial(data.buffer, ids, 0);
     const version = data.texture.version;
     data.buffer.prepare();
     expect(transfers.mock.calls.every((call) => call[6] === gl.RGBA_INTEGER && call[7] === gl.UNSIGNED_INT)).toBe(true);
-    expect(draws).toHaveBeenCalledExactlyOnceWith(gl.POINTS, 0, ids.length * itemSize / 4);
+    expect(draws).toHaveBeenCalledExactlyOnceWith(gl.POINTS, 0, itemSize / 4, ids.length);
     expect(data.texture.version).toBe(version);
     expect(gl.getError()).toBe(gl.NO_ERROR);
     expect(readBits(gl, gpuTexture(renderer, data.texture))).toEqual(new Uint32Array(data.buffer.array.buffer));
@@ -161,12 +161,28 @@ it.each([
   } finally { data.dispose(); }
 });
 
+it.each(['classic', 'fallback'] as const)('scatters items of three texels into a texture that is not square on %s', async (mode) => {
+  const { renderer, gl } = await install(mode);
+  const data = await createData(renderer, 12, 20000);
+  try {
+    const { width: columns, height: rows } = data.texture.image;
+    expect([columns, rows, data.adapter.itemShift]).toEqual([192, 313, 6]);
+    const draws = vi.spyOn(gl, 'drawArraysInstanced');
+    const ids = [0, 63, 64, 127, 128, 12345, 19967, 19968, 19999];
+    writeSpecial(data.buffer, ids, 2);
+    data.buffer.prepare();
+    expect(draws).toHaveBeenCalledExactlyOnceWith(gl.POINTS, 0, 3, ids.length);
+    expect(readBits(gl, gpuTexture(renderer, data.texture), columns, rows)).toEqual(new Uint32Array(data.buffer.array.buffer));
+    expect(gl.getError()).toBe(gl.NO_ERROR);
+  } finally { data.dispose(); }
+});
+
 it.each(['classic', 'fallback'] as const)('uploads contiguous changes as at most three rectangles of the span on %s', async (mode) => {
   const { renderer, gl } = await install(mode);
   const data = await createData(renderer, 4);
   try {
     const transfers = vi.spyOn(gl, 'texSubImage2D');
-    const draws = vi.spyOn(gl, 'drawArrays');
+    const draws = vi.spyOn(gl, 'drawArraysInstanced');
     const rectangles: number[][] = [];
     for (const [first, last] of [[width - 4, 3 * width + 8], [5, 9], [width, 2 * width - 1], [0, 4 * width - 1], [width - 4, width + 6]]) {
       transfers.mockClear();
@@ -192,7 +208,7 @@ it.each(['classic', 'fallback'] as const)('uploads the whole texture without par
   const data = await createData(renderer, 4);
   try {
     const transfers = vi.spyOn(gl, 'texSubImage2D');
-    const draws = vi.spyOn(gl, 'drawArrays');
+    const draws = vi.spyOn(gl, 'drawArraysInstanced');
     data.buffer.partialUpdate = false;
     writeSpecial(data.buffer, [3], 0);
     data.buffer.prepare();
@@ -308,7 +324,7 @@ it.each(['classic', 'fallback'] as const)('uploads the changed range when the re
     const getParameter = gl.getParameter.bind(gl);
     vi.spyOn(gl, 'getParameter').mockImplementation((name: number) => name === gl.MAX_TEXTURE_SIZE ? 1 : getParameter(name) as never);
     const storage = vi.spyOn(gl, 'texStorage2D');
-    const draws = vi.spyOn(gl, 'drawArrays');
+    const draws = vi.spyOn(gl, 'drawArraysInstanced');
     const transfers = vi.spyOn(gl, 'texSubImage2D');
     // 512 records of 2 texels fill the single row of 1024 texels.
     writeSpecial(data.buffer, Array.from({ length: 512 }, (_, i) => i * 127), 6);

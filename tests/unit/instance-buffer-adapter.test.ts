@@ -35,7 +35,7 @@ const noGpuAttribute = { upload: (): boolean => false };
 
 type DataAdapter = typeof TextureInstanceData | typeof StorageInstanceData;
 
-/** Matrices of a 192 x 192 texture: its changes are listed, since the texture exceeds the fixed cost of a scatter. */
+/** Matrices of a 128 x 288 texture: its changes are listed, since the texture exceeds the fixed cost of a scatter. */
 const listing = 9216;
 
 function createBuffer<A extends DataAdapter>(itemSize: number, capacity: number, Adapter: A): { buffer: InstanceBuffer; adapter: InstanceType<A> } {
@@ -141,7 +141,8 @@ describe('data adapter capacity and resources', () => {
     expect(resize).not.toHaveBeenCalled();
     expect(empty.image.width).toBe(1);
     buffer.increaseCapacity(17);
-    expect(buffer.array.length).toBe(36 * 16);
+    // Two matrices per row in nine rows.
+    expect(buffer.array).toHaveLength(18 * 16);
     expect(buffer.version).toBe(1);
     expect(resize).toHaveBeenCalledOnce();
     expect(adapter.texture).not.toBe(empty);
@@ -159,12 +160,13 @@ describe('data adapter capacity and resources', () => {
     expect(() => createAllocatedBuffer(16, 0)).toThrow('prepareInstancedRenderer');
   });
 
-  it.each([0, 1, 7, 16, 17, 91, 9000])('pads capacity %i using the smallest square with complete matrix rows', (capacity) => {
+  it.each([
+    [0, 0, 0], [1, 1, 1], [7, 2, 4], [16, 2, 8], [17, 2, 9], [91, 4, 23], [9000, 32, 282]
+  ])('lays out capacity %i with %i matrices per row in %i rows', (capacity, itemsPerRow, rows) => {
     const { buffer, adapter } = createBuffer(16, capacity, TextureInstanceData);
-    let width = 0;
-    while (width * width < capacity * 4) width += 4;
-    expect(buffer.array.length).toBe(width * width * 4);
-    expect(adapter.rowCount).toBe(width);
+    expect(buffer.array).toHaveLength(itemsPerRow * 4 * rows * 4);
+    expect(adapter.itemShift).toBe(Math.log2(itemsPerRow || 1));
+    if (capacity > 0) expect([adapter.texture.image.width, adapter.texture.image.height]).toEqual([itemsPerRow * 4, rows]);
     const listed: number[] = [];
     for (let id = 0; id < capacity; id++) {
       buffer.markDirty(id);
@@ -212,15 +214,16 @@ describe('data adapter capacity and resources', () => {
     const texture = adapter.texture;
     buffer.markDirty(16);
     const version = buffer.version;
-    buffer.increaseCapacity(9100);
-    buffer.decreaseCapacity(9050);
+    buffer.increaseCapacity(9024);
+    buffer.decreaseCapacity(9010);
     expect(buffer.array).toBe(array);
     expect(adapter.texture).toBe(texture);
     expect(buffer.version).toBe(version);
     expect(listedIds(buffer)).toEqual([16]);
     buffer.increaseCapacity(9604);
     expect(buffer.array).not.toBe(array);
-    expect(buffer.array.length / buffer.itemSize).toBe(9604);
+    // 32 matrices per row in 301 rows.
+    expect(buffer.array.length / buffer.itemSize).toBe(9632);
     adapter.dispose();
   });
 
@@ -275,7 +278,7 @@ describe('data adapter capacity and resources', () => {
     expect(() => buffer.increaseCapacity(9604)).toThrow('allocation');
     expect(buffer.array).toBe(array);
     expect(buffer.array.length / buffer.itemSize).toBe(listing);
-    expect(adapter.rowCount).toBe(192);
+    expect([adapter.texture.image.width, adapter.texture.image.height]).toEqual([128, 288]);
     expect(adapter.texture).toBe(texture);
     expect(buffer.changes.ids).toBe(ids);
     expect(listedIds(buffer)).toEqual([3]);
@@ -304,7 +307,7 @@ describe('data adapter capacity and resources', () => {
       expect(emptyMesh._matrixBuffer.array.length).toBe(0);
       expect(emptyMesh._indexBuffer.array.length).toBe(0);
       expect(mesh._indexBuffer.array.length).toBe(17);
-      expect(mesh._matrixBuffer.array.length).toBe((backend === 'webgpu' ? 17 : 27) * 12);
+      expect(mesh._matrixBuffer.array).toHaveLength((backend === 'webgpu' ? 17 : 18) * 12);
       expect(mesh.capacity).toBe(17);
       expect(mesh._indexBuffer.adapter).toBeInstanceOf(backend === 'webgpu' ? StorageDrawIndices : backend === 'webgl' ? GLDrawIndices : AttributeDrawIndices);
       if (backend === 'webgl') {

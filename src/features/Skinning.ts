@@ -6,7 +6,8 @@ import type { SkeletalAnimationBake } from '../core/SkeletalAnimationBake.js';
 import { capturePose, getSkeletonData, sampleClipsAtRate } from '../core/SkeletonData.js';
 import { SkinBounds } from '../core/SkinBounds.js';
 import {
-  blendRows, getFadeWeight, getFramePosition, getRowFirstFrame, playbackRowSize, writeInterpolatedRows, writeStoppedRecord
+  blendRows, fadeRowOffset, getFadeWeight, getFramePosition, getInnerFadeWeight, getRowFirstFrame, nestedRecordSize, oldestRowOffset, playbackRowSize,
+  previousRowOffset, writeInterpolatedRows, writeStoppedRecord
 } from '../utils/animationRecords.js';
 import { writeMatrixFromRows, writeRowsFromMatrix } from '../utils/boneMatrices.js';
 import { getGeometryBoundingBox, getGeometryBoundingSphere } from '../utils/getGeometryBounds.js';
@@ -66,6 +67,7 @@ const _inverse = new Matrix4();
 const _identity = new Matrix4();
 let _rows = new Float32Array(0);
 let _fadeRows = new Float32Array(0);
+let _oldestRows = new Float32Array(0);
 
 InstancedMesh2.prototype.initSkeleton = function (this: InstancedMesh2, skeleton, disableMatrixAutoUpdate = true, bindMatrix = _identity) {
   this.assertNotLODLevel();
@@ -313,6 +315,7 @@ function getPoseRows(owner: InstancedMesh2, id: number, boneCount: number, bone:
   if (_rows.length < size) {
     _rows = new Float32Array(size);
     _fadeRows = new Float32Array(size);
+    _oldestRows = new Float32Array(size);
   }
 
   if (owner._skeletalBake === null) {
@@ -358,13 +361,27 @@ function writeShownRows(owner: InstancedMesh2, offset: number, poseOffset: numbe
 }
 
 function blendFade(owner: InstancedMesh2, offset: number, poseOffset: number, start: number, length: number, clock: number, out: Float32Array): void {
-  const record = (owner._animationBuffer as InstanceBuffer).array;
-  const weight = getFadeWeight(record, offset + 2 * playbackRowSize, clock);
+  const records = owner._animationBuffer as InstanceBuffer;
+  const record = records.array;
+  const weight = getFadeWeight(record, offset + fadeRowOffset, clock);
 
   if (weight >= 1) return;
 
-  writeShownRows(owner, offset + playbackRowSize, poseOffset, start, length, clock, _fadeRows);
+  writeShownRows(owner, offset + previousRowOffset, poseOffset, start, length, clock, _fadeRows);
+  if (records.itemSize === nestedRecordSize) {
+    blendOldest(owner, offset, poseOffset, start, length, clock);
+  }
+
   blendRows(out, _fadeRows, length, weight);
+}
+
+function blendOldest(owner: InstancedMesh2, offset: number, poseOffset: number, start: number, length: number, clock: number): void {
+  const weight = getInnerFadeWeight((owner._animationBuffer as InstanceBuffer).array, offset + fadeRowOffset, clock);
+
+  if (weight >= 1) return;
+
+  writeShownRows(owner, offset + oldestRowOffset, poseOffset, start, length, clock, _oldestRows);
+  blendRows(_fadeRows, _oldestRows, length, weight);
 }
 
 function resetSkinBounds(bounds: SkinBounds): void {

@@ -5,6 +5,7 @@ import type {
 import { Matrix4, Mesh } from 'three';
 import { getRendererContext } from '../install/ActiveInstallation.js';
 import type { OnFrustumEnterCallback } from '../features/FrustumCulling.js';
+import { getCrossFadeLevel, playbackRowSize } from '../utils/animationRecords.js';
 import type { InstanceUniformLayout } from '../utils/uniformLayout.js';
 import { DrawIndexBuffer } from './DrawIndexBuffer.js';
 import { InstanceBuffer } from './InstanceBuffer.js';
@@ -149,8 +150,8 @@ export class InstancedMesh2<
     return owner._skeletalBake ?? owner._morphBake;
   }
 
-  /** Whether playback records hold crossfades, set with `setAnimationBake`. */
-  public get animationCrossFade(): boolean { return this._instanceOwner._animationBuffer?.itemSize === 12; }
+  /** Crossfade level of the playback records (0 without bake), set with `setAnimationBake`. */
+  public get animationCrossFade(): 0 | 1 | 2 { return getCrossFadeLevel(this._instanceOwner._animationBuffer?.itemSize ?? playbackRowSize); }
 
   /**
    * Clock of baked playback in seconds, advanced by the application.

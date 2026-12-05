@@ -1,7 +1,9 @@
 import type { WebGLProgramParametersWithUniforms } from 'three';
 import type { InstanceTextureUniform, MorphBakeUniforms, MorphUniforms, SkinUniforms, UniformUniforms } from './DrawScope.js';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
-import { drawIdAttributeName } from './GLDrawIndices.js';
+import { nestedRecordSize } from '../../utils/animationRecords.js';
+import { drawIdAttributeName, drawIdGLSL } from './GLDrawIndices.js';
+import { itemTexelGLSL } from './ItemTexel.js';
 import { addMorphBakeUniforms, bakedMorphDeclarations, morphsUniformName, replaceBakedMorphChunks } from './MorphBakeShader.js';
 import { playbackDeclaration } from './PlaybackShader.js';
 import { createUniformsGLSL, uniformsUniformName } from './UniformsShader.js';
@@ -32,15 +34,11 @@ const morphDeclarations = `uniform highp sampler2D ${morphsUniformName};
 
 const matrixDeclarations = `uniform highp sampler2D ${matricesUniformName};
 in uint ${drawIdAttributeName};
-mat4 ezim2Matrix() {
-  int width = textureSize( ${matricesUniformName}, 0 ).x;
-  int texel = int( ${drawIdAttributeName} ) * 3;
-  int x = texel % width;
-  int y = texel / width;
+mat4 ezim2Matrix() {${itemTexelGLSL('ezim2MatrixTexel', matricesUniformName, drawIdGLSL, 3)}
   return transpose( mat4(
-    texelFetch( ${matricesUniformName}, ivec2( x, y ), 0 ),
-    texelFetch( ${matricesUniformName}, ivec2( x + 1, y ), 0 ),
-    texelFetch( ${matricesUniformName}, ivec2( x + 2, y ), 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel, 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel + ivec2( 1, 0 ), 0 ),
+    texelFetch( ${matricesUniformName}, ezim2MatrixTexel + ivec2( 2, 0 ), 0 ),
     vec4( 0.0, 0.0, 0.0, 1.0 )
   ) );
 }
@@ -50,10 +48,8 @@ const matrixMain = `
 const colorVertexDeclarations = `uniform highp sampler2D ${colorsUniformName};
 out vec4 ezim2Color;
 `;
-const colorVertexMain = `
-  int ezim2ColorWidth = textureSize( ${colorsUniformName}, 0 ).x;
-  int ezim2ColorTexel = int( ${drawIdAttributeName} );
-  ezim2Color = texelFetch( ${colorsUniformName}, ivec2( ezim2ColorTexel % ezim2ColorWidth, ezim2ColorTexel / ezim2ColorWidth ), 0 );`;
+const colorVertexMain = `${itemTexelGLSL('ezim2ColorTexel', colorsUniformName, drawIdGLSL, 1)}
+  ezim2Color = texelFetch( ${colorsUniformName}, ezim2ColorTexel, 0 );`;
 const colorFragmentDeclarations = `in vec4 ezim2Color;
 `;
 const colorFragmentMain = `${colorFragment}
@@ -157,6 +153,28 @@ const fadeSum = `
     ezim2Skin1 = ezim2Skin1 * ( 1.0 - ezim2Fade ) + ezim2Current1 * ezim2Fade;
     ezim2Skin2 = ezim2Skin2 * ( 1.0 - ezim2Fade ) + ezim2Current2 * ezim2Fade;
   }`;
+const fromAccumulate = `
+    ezim2Accumulate( ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight );`;
+/** With nested fades, the faded-out pose blends the oldest row in while the inner fade weight is below 1. */
+const nestedFadeSum = fadeSum.replace(fromAccumulate, `${fromAccumulate}
+    float ezim2Inner = clamp( ezim2Clock * ezim2FadeRow.z + ezim2FadeRow.w, 0.0, 1.0 );
+    if ( ezim2Inner < 1.0 ) {
+      vec4 ezim2Previous0 = ezim2Skin0;
+      vec4 ezim2Previous1 = ezim2Skin1;
+      vec4 ezim2Previous2 = ezim2Skin2;
+      bool ezim2OldestBaked;
+      int ezim2OldestFirst;
+      int ezim2OldestSecond;
+      float ezim2OldestWeight;
+      ezim2Skin0 = vec4( 0.0 );
+      ezim2Skin1 = vec4( 0.0 );
+      ezim2Skin2 = vec4( 0.0 );
+      ezim2Playback( texelFetch( ${recordsUniformName}, ezim2RecordTexel + ivec2( 3, 0 ), 0 ), ezim2Clock, ezim2OldestBaked, ezim2OldestFirst, ezim2OldestSecond, ezim2OldestWeight );
+      ezim2Accumulate( ezim2OldestBaked, ezim2OldestFirst, ezim2OldestSecond, ezim2OldestWeight );
+      ezim2Skin0 = ezim2Skin0 * ( 1.0 - ezim2Inner ) + ezim2Previous0 * ezim2Inner;
+      ezim2Skin1 = ezim2Skin1 * ( 1.0 - ezim2Inner ) + ezim2Previous1 * ezim2Inner;
+      ezim2Skin2 = ezim2Skin2 * ( 1.0 - ezim2Inner ) + ezim2Previous2 * ezim2Inner;
+    }`);
 const boneRowsSignature = 'void ezim2BoneRows( const in float i, out vec4 r0, out vec4 r1, out vec4 r2 )';
 const posedBoneRows = `${boneRowsSignature} {
   ezim2Pose( i, r0, r1, r2 );
@@ -180,14 +198,12 @@ void ezim2Pose( const in float i, out vec4 r0, out vec4 r1, out vec4 r2 ) {
 `;
 
 function poseMain(boneCount: number): string {
-  return `
-  int ezim2PoseWidth = textureSize( ${bonesUniformName}, 0 ).x;
-  int ezim2PoseFirst = int( ${drawIdAttributeName} ) * ${String(boneCount * 3)};
-  ezim2PoseTexel = ivec2( ezim2PoseFirst % ezim2PoseWidth, ezim2PoseFirst / ezim2PoseWidth );`;
+  return `${itemTexelGLSL('ezim2PoseFirst', bonesUniformName, drawIdGLSL, boneCount * 3)}
+  ezim2PoseTexel = ezim2PoseFirst;`;
 }
 
 function bakedDeclarations(skin: SkinUniforms): string {
-  const fade = skin.recordTexels === 3;
+  const fade = skin.recordTexels > 1;
   const interpolate = skin.interpolateFrames;
   const boneTexels = String(skin.boneCount * 3);
   const playback = playbackDeclaration('ezim2Playback', '', `${boneTexels}.0`, boneTexels, interpolate);
@@ -252,10 +268,7 @@ function prepareMorphChunks(vertexShader: string): string {
 
 function bakedMain(recordTexels: number): string {
   const main = `
-  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;
-  int ezim2RecordWidth = textureSize( ${recordsUniformName}, 0 ).x;
-  int ezim2RecordFirst = int( ${drawIdAttributeName} ) * ${String(recordTexels)};
-  ivec2 ezim2RecordTexel = ivec2( ezim2RecordFirst % ezim2RecordWidth, ezim2RecordFirst / ezim2RecordWidth );
+  float ezim2Clock = texelFetch( ${bindUniformName}, ivec2( 6, 0 ), 0 ).x;${itemTexelGLSL('ezim2RecordTexel', recordsUniformName, drawIdGLSL, recordTexels)}
   vec4 ezim2CurrentRow = texelFetch( ${recordsUniformName}, ezim2RecordTexel, 0 );
   ezim2Playback( ezim2CurrentRow, ezim2Clock, ezim2Baked, ezim2First, ezim2Second, ezim2Weight );`;
 
@@ -283,7 +296,13 @@ function skinningMain(skin: SkinUniforms): string {
   if (skin.recordTexels === 0) return bindMain + pose + skinSumMain(skin.influences);
 
   return `${bindMain}${pose}${bakedMain(skin.recordTexels)}${skinSum}
-  ezim2Accumulate( ezim2Baked, ezim2First, ezim2Second, ezim2Weight );${skin.recordTexels === 3 ? fadeSum : ''}`;
+  ezim2Accumulate( ezim2Baked, ezim2First, ezim2Second, ezim2Weight );${fadeSumMain(skin.recordTexels)}`;
+}
+
+function fadeSumMain(recordTexels: number): string {
+  if (recordTexels === 1) return '';
+
+  return recordTexels === nestedRecordSize / 4 ? nestedFadeSum : fadeSum;
 }
 
 function skinSumMain(influences: number): string {
@@ -303,17 +322,14 @@ function morphInstanceVertex(texels: number, relative: boolean): string {
   return `#ifdef USE_MORPHTARGETS
   float morphTargetInfluences[ MORPHTARGETS_COUNT ];
   float morphTargetBaseInfluence = 1.0;
-  {
-    int width = textureSize( ${morphsUniformName}, 0 ).x;
-    int first = int( ${drawIdAttributeName} ) * ${String(texels)};
+  {${itemTexelGLSL('first', morphsUniformName, drawIdGLSL, texels)}
     vec4 weights = vec4( 0.0 );
     float sum = 0.0;
     for ( int i = 0; i < MORPHTARGETS_COUNT; i ++ ) {
       float weight = 0.0;
       if ( i < ${String(texels * 4)} ) {
         if ( ( i & 3 ) == 0 ) {
-          int texel = first + ( i >> 2 );
-          weights = texelFetch( ${morphsUniformName}, ivec2( texel % width, texel / width ), 0 );
+          weights = texelFetch( ${morphsUniformName}, first + ivec2( i >> 2, 0 ), 0 );
         }
         weight = weights[ i & 3 ];
       }

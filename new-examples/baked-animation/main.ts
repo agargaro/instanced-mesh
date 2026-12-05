@@ -30,7 +30,7 @@ runExample(async (context) => {
   const imps = new InstancedMesh2(rig.geometry, rig.material);
   imps.initSkeleton(rig.skeleton, true, rig.bindMatrix);
   // crossFade: 12 floats per imp instead of 4, to fade from the current pose.
-  imps.setAnimationBake(bake, true);
+  imps.setAnimationBake(bake, 1);
   imps.castShadow = true;
   imps.receiveShadow = true;
   scene.add(imps);

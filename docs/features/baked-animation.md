@@ -2,7 +2,7 @@
 
 Status: implemented on the three configurations. New feature with no legacy counterpart, on top of [skinning](skinning.md); serialization follows the contracts below once it exists.
 
-Files: `src/core/SkeletalAnimationBake.ts` (clip library and frame texture), `src/core/AnimationClips.ts` and `src/core/BakeTexture.ts` (clip table, sampling and texture layout shared with [morph bakes](morph-animation.md)), `src/core/SkeletonData.ts` (pose capture shared with `setBonesAt`), `src/features/BakedAnimation.ts` (playback API and records), `src/features/Skinning.ts` (shown pose reconstruction, lazy pose storage, bake bounds), `src/utils/animationRecords.ts` (record layout and CPU playback math), `src/utils/skinBounds.ts`, `src/utils/skinHulls.ts` and `src/utils/convexHull.ts` (per-bone hull bounds), `src/nodes/InstanceSkinning.ts` (TSL bone fetch), `src/renderers/webgl/InstancingShader.ts` and `DrawScope.ts` (classic variant), `src/renderers/adapters/mesh/` (record uploads, classic clock), `src/install/node/SetupPosition.ts`, `src/features/Instances.ts` and `Capacity.ts` (record reset and growth), `src/features/Raycasting.ts`, `src/core/InstancedEntity.ts`, `src/index.ts`.
+Files: `src/core/SkeletalAnimationBake.ts` (clip library and frame texture), `src/core/AnimationClips.ts` and `src/core/BakeTexture.ts` (clip table, sampling and texture layout shared with [morph bakes](morph-animation.md)), `src/core/SkeletonData.ts` (pose capture shared with `setBonesAt`), `src/features/BakedAnimation.ts` (playback API and records), `src/features/Skinning.ts` (shown pose reconstruction, lazy pose storage, bake bounds), `src/utils/animationRecords.ts` (record layout and CPU playback math), `src/utils/skinBounds.ts`, `src/utils/skinHulls.ts` and `src/utils/convexHull.ts` (per-bone hull bounds), `src/nodes/InstanceBakedSkinning.ts` (TSL frame fetch and crossfade) and `src/nodes/InstanceSkinning.ts` (captured poses and skin application, shared), `src/renderers/webgl/InstancingShader.ts` and `DrawScope.ts` (classic variant), `src/renderers/adapters/mesh/` (record uploads, classic clock), `src/install/node/SetupPosition.ts`, `src/features/Instances.ts` and `Capacity.ts` (record reset and growth), `src/features/Raycasting.ts`, `src/core/InstancedEntity.ts`, `src/index.ts`.
 
 ## Model
 
@@ -10,7 +10,7 @@ Captured skinning stores one pose per instance (`48 · boneCount` bytes) and upl
 
 - A **bake** samples clips of a skeleton once: per frame and per bone, the pose matrix `P_i = boneWorld_i · boneInverse_i` as three affine rows, the layout of instance poses. Memory grows with bones × frames, not vertices × frames as in VAT: 65 bones at 30 fps take about 94 KB per second of clip, independent of the mesh resolution, and every geometry bound to the rig (LOD levels, shadow levels, other meshes) shares it.
 - Each instance stores a **playback record** (clip, speed, phase, loop style, optional crossfade) instead of a pose. The vertex shader derives the frame from the mesh `animationTime`, interpolates the two nearest frames of the clip (and of the clip faded out) and skins as captured poses do: normals, tangents, morph-before-skin, displacement and `positionNode` order are unchanged.
-- A playing instance costs no CPU and no upload per frame; only playback changes upload its record (16 or 48 bytes).
+- A playing instance costs no CPU and no upload per frame; only playback changes upload its record (16, 48 or 64 bytes, by [crossfade level](#crossfade-levels)).
 
 Baked and captured instances coexist in one mesh: an instance without a record reads its captured pose (or the bind pose).
 
@@ -68,14 +68,15 @@ interface InstancedMesh2 {
   /** Clock of baked playback in seconds, advanced by the application (`mesh.animationTime += delta`). LOD levels read the owner's. @default 0 */
   animationTime: number;
   readonly animationBake: SkeletalAnimationBake | null;
-  readonly animationCrossFade: boolean;
+  /** Crossfade level of the records, 0 without bake. */
+  readonly animationCrossFade: 0 | 1 | 2;
   /** Playback records, `null` without bake. LOD levels share the owner's. */
   readonly animationsBuffer: InstanceDataBuffer | null;
   /**
-   * Sets (or with `null` removes) the bake; `crossFade` enables fades at the cost of 12 floats per instance instead of 4.
-   * `highPrecision` bounds the baked frames by skinning every vertex instead of per-bone hulls.
+   * Sets (or with `null` removes) the bake. `crossFade`: 0 no fades (4 floats per instance), 1 fades and blends (12), 2 an
+   * interrupted fade keeps fading out (16). `highPrecision` bounds the baked frames by skinning every vertex instead of per-bone hulls.
    */
-  setAnimationBake(bake: AnimationBake | null, crossFade?: boolean, highPrecision?: boolean): void; // @default false, false; AnimationBake = SkeletalAnimationBake | MorphAnimationBake
+  setAnimationBake(bake: AnimationBake | null, crossFade?: 0 | 1 | 2, highPrecision?: boolean): void; // @default 0, false; AnimationBake = SkeletalAnimationBake | MorphAnimationBake
   /** Plays `clip` from clip time `time`; with `fadeDuration > 0` fades from the current pose, starting now. */
   playAnimationAt(id: number, clip: number, time?: number, speed?: number, loop?: AnimationActionLoopStyles, fadeDuration?: number): void; // @default 0, 1, LoopRepeat, 0
   /** Changes the speed keeping the current clip time. */
@@ -116,6 +117,7 @@ interface InstancedEntity {
 ```
 
 - `addClip` takes `(clip, framesPerSecond, root)` so that `root` can default (it took `(root, clip, framesPerSecond)` before this feature was released).
+- `crossFade` and `animationCrossFade` are levels `0 | 1 | 2`; the 1.0 beta took and returned a boolean (`false` → 0, `true` → 1). Booleans throw `RangeError`.
 
 - Positional parameters instead of an options object: playback changes can be issued for thousands of instances per frame and must not allocate.
 - Loop styles are three.js constants: `LoopRepeat`, `LoopOnce` (clamped at the last frame, as `clampWhenFinished`), `LoopPingPong`. Negative speeds play backwards; speed 0 holds the clip time.
@@ -124,7 +126,7 @@ interface InstancedEntity {
 - `initSkeleton` with another skeleton removes a skeletal bake; a morph bake stays.
 - Playback with a morph bake (`MorphAnimationBake`, same records, clock and methods) is specified in [morph animation](morph-animation.md); `setBonesAt`, `setBoneMatricesAt` and `copyBonesAt` then leave playback alone.
 
-Errors: `Error` for playback methods without a bake (message names `setAnimationBake`) or on a LOD level, for `setAnimationBake` without a skeleton, on a LOD level or with a bake of another bone count, for assigning `animationTime` on a LOD level, for a fade, a blend or a blend weight without `crossFade` (message names `crossFade`), for `addClip` when no track of the clip resolves under `root` to a bone of the skeleton, and for `addClip` without `root` when the bones have no common ancestor, and for `fromData` when `boneNames` differs from the skeleton's bone names (count or order); `RangeError` for a clip index outside the bake, a non-finite time, speed or fade duration, a negative fade duration, a blend weight outside `[0, 1]`, a loop style that is not one of the three, a sample rate that is not finite and positive, a clip duration that is negative or not finite, `addFrames` with a non-integer frame count or fewer than 2 frames, a negative or non-finite duration, fewer than `16 · boneCount · frameCount` values or a non-finite stored value among them, `fromData` with a frame array whose length is not `12 · boneCount` times the sum of the clip frame counts, a non-finite value, a clip with fewer than 2 or a non-integer frame count or an invalid duration, `getClipFrames` with a negative or non-integer offset or a target too small after it, and frames beyond the texture limit. Failed calls leave state intact.
+Errors: `Error` for playback methods without a bake (message names `setAnimationBake`) or on a LOD level, for `setAnimationBake` without a skeleton, on a LOD level or with a bake of another bone count, for assigning `animationTime` on a LOD level, for a fade, a blend or a blend weight at crossfade level 0 (message names `crossFade`), for `addClip` when no track of the clip resolves under `root` to a bone of the skeleton, and for `addClip` without `root` when the bones have no common ancestor, and for `fromData` when `boneNames` differs from the skeleton's bone names (count or order); `RangeError` for a `crossFade` other than 0, 1 or 2 (also when removing the bake, and for booleans), a clip index outside the bake, a non-finite time, speed or fade duration, a negative fade duration, a blend weight outside `[0, 1]`, a loop style that is not one of the three, a sample rate that is not finite and positive, a clip duration that is negative or not finite, `addFrames` with a non-integer frame count or fewer than 2 frames, a negative or non-finite duration, fewer than `16 · boneCount · frameCount` values or a non-finite stored value among them, `fromData` with a frame array whose length is not `12 · boneCount` times the sum of the clip frame counts, a non-finite value, a clip with fewer than 2 or a non-integer frame count or an invalid duration, `getClipFrames` with a negative or non-integer offset or a target too small after it, and frames beyond the texture limit. Failed calls leave state intact.
 
 ## Contracts
 
@@ -142,19 +144,20 @@ Errors: `Error` for playback methods without a bake (message names `setAnimation
 
 ### Playback record
 
-One `InstanceBuffer` per owner, shared with LOD levels, created by `setAnimationBake`, sized to the capacity, with the usual dirty tracking and range/scatter uploads. Without crossfade `itemSize = 4`; with crossfade 12:
+One `InstanceBuffer` per owner, shared with LOD levels, created by `setAnimationBake`, sized to the capacity, with the usual dirty tracking and range/scatter uploads. `itemSize` is 4 at crossfade level 0, 12 at level 1 and 16 at level 2:
 
 | Row | x | y | z | w |
 | --- | --- | --- | --- | --- |
 | current | `4 · firstFrame + loop` (`-1`: not baked) | last frame index of the clip | rate: frames per second × speed | phase: frame position at clock 0 |
 | previous (crossfade) | same fields for the pose faded out | | | |
-| fade (crossfade) | weight rate `1 / fadeDuration` | weight at clock 0 | 0 | 0 |
+| fade (crossfade) | weight rate `1 / fadeDuration` | weight at clock 0 | inner weight rate (level 2) | inner weight at clock 0 (level 2) |
+| oldest (level 2) | same fields for the oldest pose faded out | | | |
 
 - Why 4 values: one row is one texel (16 bytes, the fetch unit of both record backends), read once per vertex. The code packs the clip's first frame and the loop style in one float (exact below 2²⁴); `last` saves a fetch of a clip table; rate and phase give the frame position with one multiply-add. Fewer values would not save a fetch.
 - Why a separate buffer and not per-instance uniforms (`setUniformAt`): records would widen every uniform item, so a record change would upload the user's uniforms and the reverse, the uniform layout would depend on the bake, and setting a bake would rebuild the uniform layout. On WebGPU the records take the eighth storage binding of the vertex stage with every feature on ([backend impact](#backend-impact)); merging them into the uniforms would free it, which matters only if another per-instance buffer is added.
 - Frame position `f = animationTime · rate + phase`, then the loop style (node graphs evaluate only the branch of the loop style): `clamp(f, 0, last)` (once), `f mod last` (repeat), `last - |f mod 2·last - last|` (ping-pong); frames `i = min(floor(f), last - 1)` and `i + 1` are blended with `a = f - i` as `M_i · (1 - a) + M_{i+1} · a`. Storing rate and phase instead of a start time keeps speed 0 valid and costs no extra precision: both forms multiply the float32 clock by the rate.
-- Crossfade: `w = clamp(animationTime · weightRate + weightPhase, 0, 1)`, pose `previous · (1 - w) + current · w`; without fade `weightRate = 0`, `weightPhase = 1`. The previous row is skipped when `w = 1`. A new fade starts from the current clip (a fade interrupted mid-way drops its previous pose). A row with `-1` stands for the captured or bind pose of the instance, so fades work to and from captured poses.
-- Held blend: `blendAnimationAt` writes `clip` into the previous row and a constant fade row (`weightRate = 0`, `weightPhase = 1 - weight`); the current row is unchanged, so the shader and the record layout do not change. `setAnimationBlendWeightAt` rewrites only the fade row (a running fade stops at the given weight). The next play, stop or fade replaces the blend. Bounds stay conservative: a blend of two baked poses is a fade frozen at one weight. Clips are not phase-synchronized (a walk/jog blend with different cycle lengths drifts).
+- Crossfade: `w = clamp(animationTime · weightRate + weightPhase, 0, 1)`, pose `previous · (1 - w) + current · w`; without fade `weightRate = 0`, `weightPhase = 1`. The previous row is skipped when `w = 1`. At level 1 a new fade starts from the current clip (a fade interrupted mid-way drops its previous pose); at level 2 it keeps fading out ([crossfade levels](#crossfade-levels)). A row with `-1` stands for the captured or bind pose of the instance, so fades work to and from captured poses.
+- Held blend: `blendAnimationAt` writes `clip` into the previous row and a constant fade row (`weightRate = 0`, `weightPhase = 1 - weight`, no inner fade); the current row is unchanged, so the shader and the record layout do not change. `setAnimationBlendWeightAt` rewrites only the outer weight of the fade row (a running fade stops at the given weight; a nested inner fade keeps running). The next play, stop or fade replaces the blend. Bounds stay conservative: a blend of two baked poses is a fade frozen at one weight. Clips are not phase-synchronized (a walk/jog blend with different cycle lengths drifts).
 - Time left: computed from the record with the shader's float32 clock, as `getAnimationTimeAt`, for the current row only (a running fade does not change it).
 - New, reused and grown IDs start with `-1`.
 - Records hold phases in the mesh clock: changing `animationTime` backwards or by a jump moves every playing instance accordingly (pause = stop advancing it). The clock is a CPU `number` uploaded as `float`: the frame position loses precision as the clock grows (about 1/128 s at 2^16 s, 18 h); restart the clock and the plays to recover it.
@@ -162,7 +165,7 @@ One `InstanceBuffer` per owner, shared with LOD levels, created by `setAnimation
 ### Interpolation
 
 - Linear interpolation of matrices keeps every vertex on the segment between its two frame positions (and fades between their blends), so the bounds of the frames contain it. Large rotations between frames shrink slightly (a 30° step shortens by about 3.4% at mid-frame); higher sample rates reduce it.
-- Per vertex fetches: 24 texels (4 influences × 2 frames × 3 rows), 48 during a crossfade, against 12 for captured poses. Fewer influences (`reduceSkinInfluences` on coarse levels) and nearest frames reduce them ([skinning levels](skinning-levels.md)); the previous clip is read only while a fade runs.
+- Per vertex fetches: 24 texels (4 influences × 2 frames × 3 rows), 48 during a crossfade, 72 while two nested fades overlap, against 12 for captured poses. Fewer influences (`reduceSkinInfluences` on coarse levels) and nearest frames reduce them ([skinning levels](skinning-levels.md)); the previous clip is read only while a fade runs.
 - Accumulation order: the shader sums the weighted rows of each frame (`Σ wᵢ Aᵢ`, `Σ wᵢ Bᵢ`) and interpolates once per vertex, and sums the faded-out pose separately and blends it once inside a single `fade < 1` branch, instead of interpolating and blending per influence. Same fetches, fewer vector operations and branches; equal to the per-influence form up to float rounding (linear in the rows, since every influence of a vertex shares the frames and the fade weight). Kept only if the GPU measurement shows no slowdown.
 
 ### Bounds
@@ -182,7 +185,7 @@ One `InstanceBuffer` per owner, shared with LOD levels, created by `setAnimation
 
 ### Lazy pose storage
 
-Captured pose storage (`48 · boneCount` bytes per instance) is created empty by `initSkeleton` and sized by the first captured write (`setBonesAt`, `setBoneMatricesAt`; `copyBonesAt` copies nothing while every captured pose is the bind pose), without invalidating shaders: node graphs read it behind a per-object flag, classic variants select it per draw. Until then every non-baked instance draws the bind pose. A mesh driven by the bake allocates 16 or 48 bytes per instance instead of 3120 (65 bones) and is not bound by the WebGPU storage limit of about 43k instances with 65 bones. The backend size check moves with the allocation: from `initSkeleton` to the first captured write. A first capture inside `onFrustumEnter` reaches the same draw on every configuration.
+Captured pose storage (`48 · boneCount` bytes per instance) is created empty by `initSkeleton` and sized by the first captured write (`setBonesAt`, `setBoneMatricesAt`; `copyBonesAt` copies nothing while every captured pose is the bind pose), without invalidating shaders: node graphs read it behind a per-object flag, classic variants select it per draw. Until then every non-baked instance draws the bind pose. A mesh driven by the bake allocates 16, 48 or 64 bytes per instance instead of 3120 (65 bones) and is not bound by the WebGPU storage limit of about 43k instances with 65 bones. The backend size check moves with the allocation: from `initSkeleton` to the first captured write. A first capture inside `onFrustumEnter` reaches the same draw on every configuration.
 
 ### Interactions
 
@@ -200,11 +203,11 @@ Captured pose storage (`48 · boneCount` bytes per instance) is created empty by
 | Baked frames | `DataTexture` RGBA32F (RGBA16F with precision `'half'`), `texelFetch` | Same texture, `textureLoad` (`rgba16float`, no filtering needed) | Same texture |
 | Records | `TextureInstanceData` | `StorageInstanceData` | `TextureInstanceData` |
 | `animationTime` | Texel 6 of the per-mesh bind-matrix texture, uploaded when it changes | `reference('animationTime')` of the drawn object (LOD levels read their owner's) | Same as WebGPU |
-| Shader | Variant per baked/crossfade/pose presence; `ezim2Accumulate` sums each playback row into the affine skin rows | Branches in `instancedSkinning` | Same TSL graph |
+| Shader | Variant per baked/crossfade level/pose presence; `ezim2Accumulate` sums each playback row into the affine skin rows | Branches in `instancedBakedSkinning` | Same TSL graph |
 
 - Frames in a texture on WebGPU too: the data is static, so storage buffers bring no upload benefit, and the vertex stage already reaches 7 storage bindings with every feature on (draw indices, matrices, colors, per-instance uniforms, morph weights, bone rows, previous matrices), against the default `maxStorageBuffersPerShaderStage` of 8 that three.js 0.187.0 requests (no `requiredLimits` by default). Records take the eighth; a storage bake would exceed it. A texture also keeps one data path for the three configurations.
-- Classic WebGL: the variant gains baked and crossfade dimensions; the frame texture and the record texture are uniforms bound per draw.
-- Node renderers: `setAnimationBake` (another bake, another `crossFade`, or removal) invalidates the shaders (`dispose` dispatch), as `initSkeleton` does. Variables read by several bones (offsets, frames, weights) are declared before the branches that use them, so every path of the graph assigns them. The frame texture node is shared by every graph of a bake and follows the texture the bake replaces (the node module keeps it in a `WeakMap` and reads `bake.texture` in its render update; a stale bake creates its texture there, before bindings update).
+- Classic WebGL: the variant gains a playback code (none, baked, crossfade, nested fades: keys `Baked`, `BakedFade`, `BakedFade2`); the frame texture and the record texture are uniforms bound per draw.
+- Node renderers: `setAnimationBake` (another bake, another crossfade level, or removal) invalidates the shaders (`dispose` dispatch), as `initSkeleton` does. Variables read by several bones (offsets, frames, weights) are declared before the branches that use them, so every path of the graph assigns them. The frame texture node is shared by every graph of a bake and follows the texture the bake replaces (the node module keeps it in a `WeakMap` and reads `bake.texture` in its render update; a stale bake creates its texture there, before bindings update).
 - Half float needs no shader change: `texelFetch`/`textureLoad` return `vec4` floats for both formats.
 
 ## Test plan
@@ -274,9 +277,29 @@ None.
 
 Resolved: CPU frames with precision `'half'` stay a `Float32Array` of the rounded values beside the `Uint16Array` texture data (decoding the halves through a table was about 1.2× slower); hulls are built by three.js `ConvexHull` from `three/examples/jsm` (about 4× faster than an own incremental hull on the example rigs, same points); LOD levels share the owner bounds and a larger level is out of contract; `isAnimationFinishedAt` is `true` without playback; `addClip` takes `(clip, framesPerSecond, root)` and examples, benchmarks and tests move to it.
 
+## Crossfade levels
+
+With one previous row (level 1), a fade interrupted mid-way restarts from the current clip and drops the pose being faded out: if the shown pose is `(1 - w)·P + w·C` and a new fade starts from `C`, the pose jumps by `(1 - w)·|P - C|`. It happens whenever states change faster than the fade duration, also with two clips (A → B interrupted by A: the two A rows play different clip times). Level 2 keeps a second faded-out row at the cost of 16 floats per instance instead of 12: the application chooses it when transitions can interrupt fades, and level 1 when every transition waits for the previous fade.
+
+- Record: the `z`, `w` of the fade row hold the inner fade, the fourth row the oldest pose `O`. Outer weight `wo = clamp(clock · x + y, 0, 1)`, inner `wi = clamp(clock · z + w, 0, 1)`; shown pose `C·wo + (1 - wo)·(P·wi + O·(1 - wi))`. Without nested fade `z = 0`, `w = 1`; levels 0 and 1 write the same values and never read them.
+- Fade start at level 2 (`playAnimationAt`, `stopAnimationAt` with `fadeDuration > 0`), at the float32 clock `t`:
+  - `wo(t) ≥ 1` (no running fade): as level 1, inner fade cleared.
+  - `wo(t) < 1`: `P` moves to `O` unless `wi(t) < 0.5` (then `O` stays: the dominant of the two), `C` moves to `P`, the old outer ramp becomes the inner one and the new ramp the outer one. With one running fade the shown pose is continuous and the old fade completes on its own schedule while the whole fades to the new clip. With both running three poses cannot be kept: the jump is at most `0.5·(1 - wo)·|P - O|`, against `(1 - wo)·|P - C|` at level 1.
+- `fadeDuration = 0` clears both fades. `blendAnimationAt` replaces running fades; `setAnimationBlendWeightAt` keeps a nested inner fade running.
+- Rows equal to `-1` stand for the captured or bind pose in any of the three positions. Bounds do not change: every shown pose is a convex combination of frames and captured poses.
+- `setAnimationBake` with the same bake and another level keeps the current rows and clears the fades. CPU readers (`getBoneMatricesAt`, `getBoneMatrixAt`, `getMorphAt`, morph raycast proxies) reconstruct the shown pose with the same formula. Time left and clip queries read the current row only.
+- Cost: the oldest row is read only inside a `wi < 1` branch nested in `wo < 1`, so steady playback and single fades cost what they cost at level 1; three playback rows while two fades overlap. Records take 4 texels.
+
+Test plan (CPU in `tests/unit/baked-animation.test.ts` and `morph-animation.test.ts` against a float64 three-pose reference; GPU in the baked and morph animation suites on WebGLRenderer, the fallback and native WebGPU):
+
+- Setup: item sizes 4/12/16 and `animationCrossFade` per level; `RangeError` for booleans, 3, -1, 1.5, NaN, strings and `null`, state intact; a level change on the same bake keeps current rows and clears fades; shaders of owner and levels invalidated; types reject booleans.
+- Continuity at the interruption and both fades completing (A → B → A with two clips), skeletal and morph; single bones; to and from captured poses and weights; zero duration; double interruptions on both sides of `wi = 0.5` with the jump bound; blends during and after nested fades; copies, growth, LOD levels and one marked record; morph raycast parity.
+- GPU: nested fades against `SkinnedMesh` and `Mesh` references, interpolated and nearest frames, relative and absolute targets, normal and color targets, captured weights as one row; levels 0, 1 and 2 in one scene with records grown across texture rows.
+
+Benchmark plan: `benchmarks/vertex-shading.ts` `skin-crossfade` and `morph-baked-fade` at level 1 before/after; CPU `BENCH_SUITE=skinning BENCH_BAKED=1` and `BENCH_SUITE=morph BENCH_BAKED=1` (fades issued per frame, pose and weight reads of fading instances).
+
 ## Future work
 
-- [Proposal 18](../PROPOSALS.md#18-fade-from-the-dominant-pose): fade from the dominant pose when a fade is interrupted.
 - [Proposal 19](../PROPOSALS.md#19-baked-clock-rebase): rebase of the baked clock.
 - [Proposal 20](../PROPOSALS.md#20-baked-pose-pass): optional pose pass.
 - [Proposal 21](../PROPOSALS.md#21-layered-baked-animation): layered (masked or additive) baked animation.

@@ -2,7 +2,7 @@
 
 Status: implemented. Covers [proposal 16](../PROPOSALS.md#16-skinning-cost-per-lod-level): fewer skin influences on coarse levels, nearest-frame playback per level, and fade inputs read only while a fade runs; influences of indexed geometries come from the vertices the index references. Builds on [skinning](skinning.md), [baked animation](baked-animation.md) and [LOD](lod.md).
 
-Files: `src/functions/SkinInfluences.ts` (`reduceSkinInfluences`), `src/utils/skinAttributes.ts` (influence count of a geometry), `src/utils/skinBounds.ts` (bind-space vertex extraction, shared with the reduction), `src/features/Skinning.ts` (clip sampling, shared), `src/features/LOD.ts` (level options), `src/features/BakedAnimation.ts` (`interpolateFrames`), `src/core/InstancedMesh2.ts` (fields), `src/renderers/webgl/InstancingShader.ts` and `DrawScope.ts` (classic variant), `src/renderers/adapters/mesh/WebGLInstancedMesh2Adapter.ts` (influence count per draw), `src/nodes/InstanceSkinning.ts` (TSL), `src/index.ts`.
+Files: `src/functions/SkinInfluences.ts` (`reduceSkinInfluences`), `src/utils/skinAttributes.ts` (influence count of a geometry), `src/utils/skinBounds.ts` (bind-space vertex extraction, shared with the reduction), `src/features/Skinning.ts` (clip sampling, shared), `src/features/LOD.ts` (level options), `src/features/BakedAnimation.ts` (`interpolateFrames`), `src/core/InstancedMesh2.ts` (fields), `src/renderers/webgl/InstancingShader.ts` and `DrawScope.ts` (classic variant), `src/renderers/adapters/mesh/WebGLInstancedMesh2Adapter.ts` (influence count per draw), `src/nodes/InstanceSkinning.ts` and `src/nodes/InstanceBakedSkinning.ts` (TSL), `src/index.ts`.
 
 ## Model
 

@@ -86,7 +86,7 @@ function expectClose(actual: readonly number[], expected: readonly number[], tol
 }
 
 /** A mesh with `count` instances and a bake of the sway (4 fps) and pulse (10 fps) clips, set with `crossFade`. */
-function baked(crossFade = false, count = 3, options: InstancedMesh2Params = {}, strip: StripOptions = {}): { mesh: InstancedMesh2; library: MorphAnimationBake; geometry: BufferGeometry } {
+function baked(crossFade: 0 | 1 | 2 = 0, count = 3, options: InstancedMesh2Params = {}, strip: StripOptions = {}): { mesh: InstancedMesh2; library: MorphAnimationBake; geometry: BufferGeometry } {
   const geometry = geometryOf(strip);
   const mesh = create(geometry, options, count);
   const library = bakeOf(geometry);
@@ -102,16 +102,24 @@ function played(clip: AnimationClip, fps: number, offset: number, speed: number,
 }
 
 describe('morph bake setup', () => {
-  it('plays a morph bake without a skeleton, with 4 floats per instance and 12 with crossfade', () => {
-    const { mesh, library } = baked(false, 2);
+  it('plays a morph bake without a skeleton, with 4, 12 and 16 floats per instance for crossfade levels 0, 1 and 2', () => {
+    const { mesh, library } = baked(0, 2);
     expect(mesh.skeleton).toBeNull();
     expect(mesh.animationBake).toBe(library);
     expect(records(mesh).itemSize).toBe(4);
-    expect(mesh.animationCrossFade).toBe(false);
-    mesh.setAnimationBake(library, true);
+    expect(mesh.animationCrossFade).toBe(0);
+    mesh.setAnimationBake(library, 1);
     expect(records(mesh).itemSize).toBe(12);
-    expect(mesh.animationCrossFade).toBe(true);
+    expect(mesh.animationCrossFade).toBe(1);
+    mesh.setAnimationBake(library, 2);
+    expect(records(mesh).itemSize).toBe(16);
+    expect(mesh.animationCrossFade).toBe(2);
     expect(mesh._morphBuffer).toBeNull();
+    const boolean: unknown = true;
+    expect(() => {
+      mesh.setAnimationBake(library, boolean as 1);
+    }).toThrow(RangeError);
+    expect(mesh.animationCrossFade).toBe(2);
   });
 
   it('rejects a geometry without position targets and LOD levels, leaving state intact', () => {
@@ -161,7 +169,7 @@ describe('morph bake setup', () => {
     expect(mesh.getAnimationClipAt(0)).toBe(-1);
     for (const object of objects) expect(object.animationsBuffer).toBe(mesh.animationsBuffer);
     mesh.playAnimationAt(1, 0);
-    mesh.setAnimationBake(morph, true);
+    mesh.setAnimationBake(morph, 1);
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(3);
     expect(mesh.getAnimationClipAt(1)).toBe(0);
     mesh.setAnimationBake(skeletal);
@@ -190,7 +198,7 @@ describe('morph baked playback', () => {
   const loops: Array<[string, AnimationActionLoopStyles]> = [['once', LoopOnce], ['repeat', LoopRepeat], ['ping-pong', LoopPingPong]];
 
   it.each(loops)('shows weights like the reference for %s', (_name, loop) => {
-    const { mesh, geometry } = baked(false, 4);
+    const { mesh, geometry } = baked(0, 4);
     const sway = swayClip();
     const pulse = pulseClip();
     mesh.animationTime = 10;
@@ -211,14 +219,14 @@ describe('morph baked playback', () => {
   });
 
   it('shows the interpolated weights on the CPU when frames are drawn nearest', () => {
-    const { mesh, geometry } = baked(false, 1);
+    const { mesh, geometry } = baked(0, 1);
     mesh.interpolateFrames = false;
     mesh.playAnimationAt(0, 0, 0.3, 1, LoopOnce);
     expectClose(shown(mesh, 0), referenceWeights(swayClip(), 4, 0.3, LoopOnce, geometry));
   });
 
   it('shows the captured weights, or zero without them, when stopped; setMorphAt stops playback', () => {
-    const { mesh, geometry } = baked(false, 3);
+    const { mesh, geometry } = baked(0, 3);
     mesh.morphTargetInfluences = [1, 0.5];
     for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, 1, 0.3);
     mesh.stopAnimationAt(0);
@@ -236,7 +244,7 @@ describe('morph baked playback', () => {
   });
 
   it('reads shown weights before setMorphAt, sized to the larger of the stored count and the bake targets', () => {
-    const { mesh, geometry } = baked(false, 2);
+    const { mesh, geometry } = baked(0, 2);
     mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
     const temporary = mesh.getMorphAt(0);
     expectClose(temporary.morphTargetInfluences as number[], mixerWeights(swayClip(), 0.5, geometry));
@@ -252,7 +260,7 @@ describe('morph baked playback', () => {
   });
 
   it('pads captured weights shorter than the bake targets with zeros', () => {
-    const { mesh } = baked(false, 2);
+    const { mesh } = baked(0, 2);
     mesh.setMorphAt(0, source([0.5]));
     expect(mesh.getMorphAt(0).morphTargetInfluences).toEqual([0.5, 0]);
     expect(shown(mesh, 1, 3)).toEqual([0, 0, 0]);
@@ -278,7 +286,7 @@ describe('morph baked playback', () => {
   });
 
   it('fades between clips and from and to the captured weights, as the reference', () => {
-    const { mesh, geometry } = baked(true, 2);
+    const { mesh, geometry } = baked(1, 2);
     mesh.animationTime = 5;
     mesh.playAnimationAt(0, 0, 0.2, 1, LoopRepeat);
     mesh.animationTime = 5.4;
@@ -305,7 +313,7 @@ describe('morph baked playback', () => {
   });
 
   it('holds blends of two clips and changes their weight, as the reference', () => {
-    const { mesh, geometry } = baked(true, 1);
+    const { mesh, geometry } = baked(1, 1);
     mesh.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
     mesh.blendAnimationAt(0, 1, 0.3, 0.2, 1, LoopOnce);
     const blend = (weight: number): number[] => lerp(referenceWeights(swayClip(), 4, 0.25, LoopOnce, geometry), referenceWeights(pulseClip(), 10, 0.2, LoopOnce, geometry), weight);
@@ -314,9 +322,81 @@ describe('morph baked playback', () => {
     expectClose(shown(mesh, 0), blend(0.8));
   });
 
+  it('keeps the shown weights when a fade is interrupted at level 2 (A → B → A) and completes both fades', () => {
+    const { mesh, geometry } = baked(2, 1);
+    const a = (time: number): number[] => referenceWeights(swayClip(), 4, time, LoopRepeat, geometry);
+    const b = (time: number): number[] => referenceWeights(pulseClip(), 10, time - 1, LoopRepeat, geometry);
+    const c = (time: number): number[] => referenceWeights(swayClip(), 4, 0.5 + time - 1.25, LoopRepeat, geometry);
+    mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.25;
+    const before = shown(mesh, 0);
+    expectClose(before, lerp(a(1.25), b(1.25), 0.25));
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    expectClose(shown(mesh, 0), before);
+    for (const time of [1.5, 1.8, 2, 2.1, 2.25, 3]) {
+      mesh.animationTime = time;
+      const inner = Math.min(time - 1, 1);
+      const outer = Math.min(time - 1.25, 1);
+      expectClose(shown(mesh, 0), lerp(lerp(a(time), b(time), inner), c(time), outer));
+    }
+  });
+
+  it('nests fades to and from captured weights and drops the weaker faded-out clip when both fades run', () => {
+    const { mesh, geometry } = baked(2, 2);
+    const captured = [0.6, 0.2];
+    const sway = (time: number): number[] => referenceWeights(swayClip(), 4, time - 1, LoopOnce, geometry);
+    mesh.setMorphAt(0, source(captured));
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(0, 0, 0, 1, LoopOnce, 1);
+    mesh.animationTime = 1.5;
+    const before = shown(mesh, 0);
+    mesh.stopAnimationAt(0, 1);
+    expectClose(shown(mesh, 0), before);
+    mesh.animationTime = 1.75;
+    expectClose(shown(mesh, 0), lerp(lerp(captured, sway(1.75), 0.75), captured, 0.25));
+
+    const a = (time: number): number[] => referenceWeights(swayClip(), 4, time, LoopRepeat, geometry);
+    const b = (time: number): number[] => referenceWeights(pulseClip(), 10, time - 1, LoopRepeat, geometry);
+    const c = (time: number): number[] => referenceWeights(swayClip(), 4, 0.3 + time - 1.2, LoopRepeat, geometry);
+    const d = (time: number): number[] => referenceWeights(pulseClip(), 10, 0.1 + time - 1.7, LoopOnce, geometry);
+    mesh.animationTime = 0;
+    mesh.playAnimationAt(1, 0, 0, 1, LoopRepeat);
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(1, 1, 0, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.2;
+    mesh.playAnimationAt(1, 0, 0.3, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.7;
+    mesh.playAnimationAt(1, 1, 0.1, 1, LoopOnce, 1);
+    for (const time of [1.7, 2, 2.5]) {
+      mesh.animationTime = time;
+      expectClose(shown(mesh, 1), lerp(lerp(b(time), c(time), Math.min(time - 1.2, 1)), d(time), time - 1.7));
+    }
+    expect(a(1.7)).not.toEqual(b(1.7));
+  });
+
+  it('keeps a nested fade running when the blend weight changes', () => {
+    const { mesh, geometry } = baked(2, 1);
+    const a = (time: number): number[] => referenceWeights(swayClip(), 4, time, LoopRepeat, geometry);
+    const b = (time: number): number[] => referenceWeights(pulseClip(), 10, time - 1, LoopRepeat, geometry);
+    const c = (time: number): number[] => referenceWeights(swayClip(), 4, 0.5 + time - 1.25, LoopRepeat, geometry);
+    mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.25;
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.5;
+    mesh.setAnimationBlendWeightAt(0, 0.4);
+    for (const time of [1.5, 1.8, 2.5]) {
+      mesh.animationTime = time;
+      expectClose(shown(mesh, 0), lerp(lerp(a(time), b(time), Math.min(time - 1, 1)), c(time), 0.6));
+    }
+  });
+
   it('plays and reads shown weights through entities, with and without the entity array', () => {
     for (const createEntityArray of [false, true]) {
-      const { mesh, geometry } = baked(false, 2, { createEntityArray });
+      const { mesh, geometry } = baked(0, 2, { createEntityArray });
       if (createEntityArray) {
         const instances = mesh.instances as NonNullable<typeof mesh.instances>;
         instances[1].playAnimation(0, 0.5, 1, LoopOnce);
@@ -336,8 +416,8 @@ describe('morph baked playback', () => {
 });
 
 describe('morph baked records lifecycle and uploads', () => {
-  it('starts new, reused and grown IDs stopped and preserves records across growth', () => {
-    const { mesh, geometry } = baked(true, 1, { capacity: 1 });
+  it.each([1, 2] as const)('starts new, reused and grown IDs stopped and preserves records across growth (crossFade=%s)', (crossFade) => {
+    const { mesh, geometry } = baked(crossFade, 1, { capacity: 1 });
     mesh.playAnimationAt(0, 1, 0.3, 1, LoopOnce);
     const weights = mixerWeights(pulseClip(), 0.3, geometry);
     for (const capacity of [2, 3, 17, 65, 200]) {
@@ -348,6 +428,7 @@ describe('morph baked records lifecycle and uploads', () => {
     }
     mesh.addInstances(150);
     mesh.playAnimationAt(150, 0);
+    mesh.playAnimationAt(150, 1, 0, 1, LoopRepeat, 1);
     mesh.removeInstances(150);
     mesh.addInstances(1);
     expect(mesh.getAnimationClipAt(150)).toBe(-1);
@@ -355,7 +436,7 @@ describe('morph baked records lifecycle and uploads', () => {
   });
 
   it('marks only the changed record and nothing when the clock advances', () => {
-    const { mesh } = baked(true, 200, { capacity: 20000 });
+    const { mesh } = baked(1, 200, { capacity: 20000 });
     mesh.computeBVH();
     const move = vi.spyOn(mesh.bvh as NonNullable<typeof mesh.bvh>, 'move');
     const buffer = records(mesh);
@@ -380,7 +461,7 @@ describe('morph baked records lifecycle and uploads', () => {
   });
 
   it('shares records, bake and clock of the owner with its LOD levels', () => {
-    const { mesh, geometry } = baked(false, 1);
+    const { mesh, geometry } = baked(0, 1);
     mesh.addLOD(geometryOf({ width: 0.2 }), material(), 10);
     mesh.addShadowLOD(geometryOf({ width: 0.1, targets: 1 }));
     const objects = (mesh.LODInfo as NonNullable<typeof mesh.LODInfo>).objects;
@@ -736,7 +817,7 @@ describe('morph baked raycasting', () => {
     const library = bakeOf(geometry);
     library.addClip(swayClip(), 4);
     library.addClip(reachClip(), 4);
-    mesh.setAnimationBake(library, true);
+    mesh.setAnimationBake(library, 1);
     mesh.animationTime = 2;
     mesh.playAnimationAt(0, 0, 0.3, 1, LoopOnce);
     mesh.playAnimationAt(1, 1, 0.9, 1, LoopOnce);
@@ -757,6 +838,31 @@ describe('morph baked raycasting', () => {
     expect(compareRays(mesh, (id) => weights[id])).toBeGreaterThan(8);
     mesh.removeInstances(1);
     expect(compareRays(mesh, (id) => weights[id])).toBeGreaterThan(4);
+  });
+
+  it('hits the shape of a nested fade like Mesh.raycast', () => {
+    const geometry = geometryOf();
+    const mesh = create(geometry, {}, 2);
+    mesh.setMatrixAt(1, new Matrix4().makeTranslation(6, 0, 0));
+    mesh.updateMatrixWorld();
+    const library = bakeOf(geometry);
+    library.addClip(swayClip(), 4);
+    library.addClip(reachClip(), 4);
+    mesh.setAnimationBake(library, 2);
+    for (let id = 0; id < 2; id++) {
+      mesh.animationTime = 0;
+      mesh.playAnimationAt(id, 1, 0.2, 1, LoopOnce);
+      mesh.animationTime = 1;
+      mesh.playAnimationAt(id, 0, 0.1, 1, LoopRepeat, 1);
+      mesh.animationTime = 1.4;
+      mesh.playAnimationAt(id, 1, 0.9, 1, LoopOnce, 1);
+    }
+    mesh.animationTime = 1.7;
+    const weights = lerp(
+      lerp(referenceWeights(reachClip(), 4, 1.9, LoopOnce, geometry), referenceWeights(swayClip(), 4, 0.8, LoopRepeat, geometry), 0.7),
+      referenceWeights(reachClip(), 4, 1.2, LoopOnce, geometry), 0.3
+    );
+    expect(compareRays(mesh, () => weights)).toBeGreaterThan(4);
   });
 
   it('ignores mesh-level influences once a morph bake is set', () => {

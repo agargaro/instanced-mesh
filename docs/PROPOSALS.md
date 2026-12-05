@@ -14,7 +14,7 @@ Remove `prepareInstancedRenderer`/`uninstallInstancedRenderer` and the installat
 
 ### Open questions
 
-- **Optional `renderer` constructor parameter.** Picks the CPU layout at construction (linear for WebGPU, padded square for texture backends) instead of extending the array once at binding, and lets classic WebGL install material hooks before `renderer.compile()`. `WebGLRenderer` and `forceWebGL` are known at construction; a `WebGPURenderer` can still switch to the fallback during `init()` (`Renderer.js:808`), so the parameter is a hint. Layouts differ only in tail padding (instance `i` is always at `i * itemSize`).
+- **Optional `renderer` constructor parameter.** Picks the CPU layout at construction (linear for WebGPU, padded rows for texture backends) instead of extending the array once at binding, and lets classic WebGL install material hooks before `renderer.compile()`. `WebGLRenderer` and `forceWebGL` are known at construction; a `WebGPURenderer` can still switch to the fallback during `init()` (`Renderer.js:808`), so the parameter is a hint. Layouts differ only in tail padding (instance `i` is always at `i * itemSize`).
 - **Renderer change.** One renderer per mesh at a time: a different renderer (e.g. after reinstall or hot reload) rebinds the mesh and recreates its resources with a full upload. Different meshes on different renderers work without shared state. No per-renderer caches.
 
 ## 5. Shared pipelines across meshes
@@ -100,14 +100,6 @@ Every level skins its vertices the same way. Each of the four influences reads t
 - Not proposed: a reduced skeleton with its own bake per level. A kept bone has the same skinning matrix with or without its children, so the reduced bake would hold a subset of the rows of the full one. Remapping the level's `skinIndex` onto the kept bones of the full bake gives the same result without a second texture or a second bake to keep in sync. Per-vertex cost depends on influences and frames, not on bone count. The only possible gain is locality: kept bones contiguous in a smaller frame stride instead of spread over the full frame. If measured worth it, a bone order of the bake that puts the bones kept by far levels first gives the same locality with one texture.
 - Not proposed: hardware linear filtering between frames, which needs filterable float32 textures (optional on WebGPU, often missing on mobile; half floats lose translation precision). Also not proposed: switching a mesh to the variant without fade while no instance fades, which adds a pipeline per material and helps only when fades are rare.
 - Needs GPU-time measurements before agreeing on it: `benchmarks/baked-crowd.ts` and the armies example, with crossfade on and off and with far levels limited to 1–2 influences, on desktop and on a phone.
-
-## 18. Fade from the dominant pose
-
-An interrupted fade drops the pose being faded out ([baked animation](features/baked-animation.md#playback-record)): `startFade` always moves the current row into the previous one. If the shown pose is `(1 - w)·P + w·C` and a new fade starts from `C`, the pose jumps by `(1 - w)·|P - C|`: 90% of the difference when a hit interrupts a fade that just started (`w ≈ 0.1`). The armies example changes about 2,900 clips per second with 0.25 s fades, so interruptions are frequent.
-
-- Proposal: start the new fade from the row with the larger weight: `C` when `w ≥ 0.5`, otherwise keep `P` in the previous row. The jump is at most `0.5·|P - C|`. CPU only (`startFade`); record layout and shaders unchanged.
-- Contract change: "a fade interrupted mid-way drops its previous pose" becomes "keeps the dominant pose"; the existing test changes.
-- Not proposed: exact continuity, which needs a third row (two fading poses) and more fetches per vertex while fading.
 
 ## 19. Baked clock rebase
 
@@ -212,9 +204,10 @@ Found by reading the code, never reproduced. Each needs a regression test that f
 
 - Using one mesh with several renderers at the same time.
 
-- Backend-independent square CPU layout for every backend: penalizes native WebGPU.
+- Backend-independent padded CPU layout of the texture backends for every backend: penalizes native WebGPU.
 - Classic draw indices in a per-mesh texture read at `gl_InstanceID`: measured faster only when many meshes share a static geometry (the shared attribute uploads on every draw), and slower with a geometry per mesh, material groups and moving instances, because each draw binds one more texture and `texSubImage2D` of the prefix costs more than `bufferSubData`.
 - Widening WebGPU ranges between 2 and 4 MiB to 4 MiB, so Chromium copies them in parallel: it tunes uploads to one browser's `writeBuffer` threshold and uploads up to twice the data where every write is synchronous. The behavior is documented instead ([data buffers](features/data-buffers.md#large-ranges-on-chromium)).
 - Releasing the `Uint16Array` of a half-float bake texture after upload (`texture.onUpdate`): it saves only CPU memory (8 of 24 bytes per texel; the GPU texture is RGBA16F either way), while a lost WebGL context or a second renderer would re-upload missing data.
 - Compensating the bvh.js margin rounding in accurate culling (removing `margin` minus half an ulp of each fat coordinate): it costs a pass over the six coordinates per leaf and frame, while the float32 frustum planes keep an error of the same size.
 - Instanced vertex attribute for WebGPU draw indices: replacing it on growth needs a render-object rebuild (`RenderObject.getAttributes` caches node attributes) and uses a vertex buffer slot; storage buffers are swapped without rebuilds.
+- Model-view-projection matrix composed on the CPU for `InstancedMesh2` builds (overriding `NodeMaterial.setupModelViewProjection`): it removes one `mat4 × vec4` per vertex only when no other node reads `positionView`, measured between 2.3% faster and 1.1% slower on vertex-heavy cases, and it would duplicate what `cameraProjectionMatrix` handles (`ArrayCamera` and XR sub-cameras, reversed depth).

@@ -39,8 +39,8 @@ export function trackPreviousGpu(previous: InstanceBuffer): PreviousGpu {
     for (const id of ids) copy(gpu.array, previous.array, id * previous.itemSize, (id + 1) * previous.itemSize);
     gpu.uploads.push(`scatter ${ids.join(',')}`);
   });
-  vi.spyOn(adapter, 'resize').mockImplementation(() => {
-    resize();
+  vi.spyOn(adapter, 'resize').mockImplementation((capacity) => {
+    resize(capacity);
     replaced = true;
   });
   return gpu;

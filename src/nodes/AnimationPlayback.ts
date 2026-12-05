@@ -36,6 +36,11 @@ export function getFadeWeight(fadeRow: Node<'vec4'>, clock: Node<'float'>): Node
   return clamp(clock.mul(fadeRow.x).add(fadeRow.y), 0, 1).toVar();
 }
 
+/** Weight of the faded-out playback row against the oldest one, with nested fades. */
+export function getInnerFadeWeight(fadeRow: Node<'vec4'>, clock: Node<'float'>): Node<'float'> {
+  return clamp(clock.mul(fadeRow.z).add(fadeRow.w), 0, 1).toVar();
+}
+
 function getFramePosition(row: Node<'vec4'>, clock: Node<'float'>, loop: Node<'float'>): Node<'float'> {
   const last = row.y;
   const raw = clock.mul(row.z).add(row.w).toVar();

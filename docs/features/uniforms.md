@@ -27,7 +27,7 @@ Storage reuses `InstanceBuffer` and the existing data adapters; no uniform-speci
 
 One `InstanceBuffer` per owner (`_uniformBuffer`), shared with LOD levels, plus an immutable layout (`_uniformLayout`): name → `{ type, offset, size }`. `itemSize` is `4 × rows`, where `rows` is the number of `vec4` rows of the packed layout, so the existing adapters need no new layout:
 
-- Textures (classic WebGL, fallback): `rows` texels per ID; the square width is a multiple of `rows`, so an ID never crosses a texture row (as morph weights).
+- Textures (classic WebGL, fallback): `rows` texels per ID; the width is a power of two times `rows`, so an ID never crosses a texture row (as morph weights) and its first texel comes from a shift and a mask.
 - Storage (WebGPU): a scalar buffer read as `vec4` rows through `createItemReader` (as morph weights and bones).
 
 Packing (fixes the legacy overflow, see difference 1):

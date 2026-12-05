@@ -1,5 +1,6 @@
 import type { InstanceUniformEntry, InstanceUniformLayout } from '../../utils/uniformLayout.js';
 import { drawIdAttributeName } from './GLDrawIndices.js';
+import { itemTexelGLSL } from './ItemTexel.js';
 
 /** @internal */
 export interface UniformsGLSL {
@@ -51,13 +52,9 @@ export function createUniformsGLSL(layout: InstanceUniformLayout): UniformsGLSL 
 }
 
 function fetchTexels(rows: number, id: string): string {
-  let source = `
-  int ezim2UniformsWidth = textureSize( ${uniformsUniformName}, 0 ).x;
-  int ezim2UniformsTexel = int( ${id} ) * ${String(rows)};
-  int ezim2UniformsX = ezim2UniformsTexel % ezim2UniformsWidth;
-  int ezim2UniformsY = ezim2UniformsTexel / ezim2UniformsWidth;`;
+  let source = itemTexelGLSL('ezim2UniformsTexel', uniformsUniformName, `int( ${id} )`, rows);
   for (let i = 0; i < rows; i++) {
-    source += `\n  vec4 ${texel(i)} = texelFetch( ${uniformsUniformName}, ivec2( ezim2UniformsX + ${String(i)}, ezim2UniformsY ), 0 );`;
+    source += `\n  vec4 ${texel(i)} = texelFetch( ${uniformsUniformName}, ezim2UniformsTexel + ivec2( ${String(i)}, 0 ), 0 );`;
   }
   return source;
 }

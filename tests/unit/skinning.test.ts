@@ -558,18 +558,18 @@ describe('pose storage limits', () => {
     expectClose(poseAt(tooWide, 0), identityPose(30));
 
     const rig = createRig([0, 1, 2], false, 4);
-    const mesh = create(skinnedGeometry(rig), { capacity: 300 }, 1);
+    const mesh = create(skinnedGeometry(rig), { capacity: 256 }, 1);
     mesh.initSkeleton(rig.skeleton);
     rig.mid.rotation.z = 0.5;
     mesh.setBonesAt(0);
     const posed = poseAt(mesh, 0);
     const matrixLength = mesh._matrixBuffer.array.length;
-    expect(() => mesh.resizeCapacity(301)).toThrow(RangeError);
-    expect(mesh.capacity).toBe(300);
+    expect(() => mesh.resizeCapacity(257)).toThrow(RangeError);
+    expect(mesh.capacity).toBe(256);
     expect(mesh._matrixBuffer.array.length).toBe(matrixLength);
     expectClose(poseAt(mesh, 0), posed);
     expect(() => mesh.addInstances(400)).toThrow(RangeError);
-    expect(mesh.capacity).toBe(300);
+    expect(mesh.capacity).toBe(256);
   });
 });
 
@@ -742,11 +742,11 @@ describe('skin box override', () => {
     const bake = new SkeletalAnimationBake(rig.skeleton);
     bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 30, 1, 0])]), 2, rig.armature);
     mesh.setAnimationBake(bake);
-    mesh.setAnimationBake(bake, true);
+    mesh.setAnimationBake(bake, 1);
     bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
     const other = new SkeletalAnimationBake(rig.skeleton);
     other.addClip(new AnimationClip('up', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 0, 50, 0])]), 2, rig.armature);
-    mesh.setAnimationBake(other, false, true);
+    mesh.setAnimationBake(other, 0, true);
     expect(mesh.skinBoundingBox?.equals(given)).toBe(true);
     expect(reads).not.toHaveBeenCalled();
     bake.dispose();
@@ -864,14 +864,14 @@ describe('skin box override', () => {
     const { mesh: exact } = bent();
     const bake = new SkeletalAnimationBake(rig.skeleton);
     bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
-    hull.setAnimationBake(bake, true);
-    exact.setAnimationBake(bake, false, true);
+    hull.setAnimationBake(bake, 1);
+    exact.setAnimationBake(bake, 0, true);
     bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
     const { mesh: hullReference } = bent();
     const { mesh: exactReference } = bent();
-    hullReference.setAnimationBake(bake, true);
-    exactReference.setAnimationBake(bake, false, true);
-    expect(hull.animationCrossFade).toBe(true);
+    hullReference.setAnimationBake(bake, 1);
+    exactReference.setAnimationBake(bake, 0, true);
+    expect(hull.animationCrossFade).toBe(1);
     expect((hull.skinBoundingBox as Box3).max.y).toBeGreaterThan(10);
     expect(hull.skinBoundingBox?.equals(hullReference.skinBoundingBox as Box3)).toBe(true);
     expect(exact.skinBoundingBox?.equals(exactReference.skinBoundingBox as Box3)).toBe(true);

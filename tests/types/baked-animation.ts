@@ -52,9 +52,15 @@ bake.clipCount = 2;
 const mesh = new InstancedMesh2(new BoxGeometry(), new MeshBasicMaterial(), { createEntityArray: true });
 mesh.initSkeleton(skeleton);
 mesh.setAnimationBake(bake);
-mesh.setAnimationBake(bake, true);
+mesh.setAnimationBake(bake, 1);
 mesh.setAnimationBake(null);
-mesh.setAnimationBake(bake, false, true);
+mesh.setAnimationBake(bake, 0, true);
+mesh.setAnimationBake(bake, 2);
+mesh.setAnimationBake(bake, 2, true);
+// @ts-expect-error The crossfade level is 0, 1 or 2, not a boolean.
+mesh.setAnimationBake(bake, true);
+// @ts-expect-error The crossfade level is 0, 1 or 2.
+mesh.setAnimationBake(bake, 3);
 mesh.computeSkinBoundingBoxFromClips([], 30, true);
 mesh.computeSkinBoundingBoxFromClips([], undefined, undefined, new Object3D());
 mesh.setSkinBoundingBox(new Box3());
@@ -66,7 +72,7 @@ export const currentSkeletal: SkeletalAnimationBake | null = mesh.animationBake;
 export const narrowed: Skeleton | null = current !== null && current.isSkeletalAnimationBake ? current.skeleton : null;
 export const skeletalFlag: true = bake.isSkeletalAnimationBake;
 export const morphFlag: false = bake.isMorphAnimationBake;
-export const crossFade: boolean = mesh.animationCrossFade;
+export const crossFade: 0 | 1 | 2 = mesh.animationCrossFade;
 export const records: InstanceDataBuffer | null = mesh.animationsBuffer;
 mesh.animationTime += 1 / 60;
 mesh.playAnimationAt(0, clip);
@@ -84,7 +90,7 @@ mesh.setAnimationBlendWeightAt(0, 0.7);
 // @ts-expect-error The bake is set through setAnimationBake.
 mesh.animationBake = bake;
 // @ts-expect-error The crossfade setting is set through setAnimationBake.
-mesh.animationCrossFade = true;
+mesh.animationCrossFade = 1;
 // @ts-expect-error Loop styles are three.js constants.
 mesh.playAnimationAt(0, clip, 0, 1, 'repeat');
 // @ts-expect-error Playback takes positional arguments, not an options object.

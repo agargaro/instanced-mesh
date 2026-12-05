@@ -146,7 +146,7 @@ function referencePose(clip: AnimationClip, fps: number, clipTime: number, loop:
 }
 
 /** A skinned mesh with `count` instances and a bake of the bend (fps 4) and stretch (fps 10) clips, set with `crossFade`. */
-function baked(crossFade = false, count = 3, options: InstancedMesh2Params = {}, bindMatrix?: Matrix4): { mesh: InstancedMesh2; rig: Rig; library: SkeletalAnimationBake; geometry: BufferGeometry } {
+function baked(crossFade: 0 | 1 | 2 = 0, count = 3, options: InstancedMesh2Params = {}, bindMatrix?: Matrix4): { mesh: InstancedMesh2; rig: Rig; library: SkeletalAnimationBake; geometry: BufferGeometry } {
   const rig = createRig();
   const geometry = skinnedGeometry();
   const mesh = create(geometry, options, count);
@@ -286,7 +286,7 @@ describe('animation bake setup', () => {
     const mesh = create(skinnedGeometry(), {}, 1);
     mesh.initSkeleton(rig.skeleton);
     expect(mesh.animationBake).toBeNull();
-    expect(mesh.animationCrossFade).toBe(false);
+    expect(mesh.animationCrossFade).toBe(0);
     expect(mesh.animationTime).toBe(0);
     expect(mesh.animationsBuffer).toBeNull();
   });
@@ -339,18 +339,23 @@ describe('animation bake setup', () => {
     for (const object of objects) expect(object.animationsBuffer).toBe(mesh.animationsBuffer);
     mesh.setAnimationBake(library);
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(1);
-    mesh.setAnimationBake(library, true);
+    mesh.setAnimationBake(library, 1);
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(2);
-    expect(mesh.animationCrossFade).toBe(true);
-    mesh.setAnimationBake(null);
+    expect(mesh.animationCrossFade).toBe(1);
+    mesh.setAnimationBake(library, 2);
     for (const spy of spies) expect(spy).toHaveBeenCalledTimes(3);
+    expect(mesh.animationCrossFade).toBe(2);
+    for (const object of objects) expect(object.animationCrossFade).toBe(2);
+    mesh.setAnimationBake(null);
+    for (const spy of spies) expect(spy).toHaveBeenCalledTimes(4);
+    expect(mesh.animationCrossFade).toBe(0);
     expect(mesh.animationBake).toBeNull();
     expect(mesh.animationsBuffer).toBeNull();
     for (const object of objects) expect(object.animationsBuffer).toBeNull();
   });
 
   it('invalidates only the shaders of the mesh whose interpolateFrames changes, keeping interpolated poses on the CPU', () => {
-    const { mesh, rig } = baked(false, 2);
+    const { mesh, rig } = baked(0, 2);
     mesh.addLOD(skinnedGeometry(0.1), material(), 10);
     mesh.addShadowLOD(skinnedGeometry(0.05), 5);
     const objects = (mesh.LODInfo as NonNullable<typeof mesh.LODInfo>).objects;
@@ -371,22 +376,62 @@ describe('animation bake setup', () => {
     expectClose(objects[1].getBoneMatricesAt(0, new Float32Array(rig.skeleton.bones.length * 16)), interpolated);
   });
 
-  it('allocates 4 floats per instance without crossfade and 12 with it, keeping the playing clip when toggled', () => {
-    const { mesh } = baked(false, 3);
+  it('allocates 4, 12 and 16 floats per instance for crossfade levels 0, 1 and 2, keeping the playing clip when the level changes', () => {
+    const { mesh } = baked(0, 3);
     expect(records(mesh).itemSize).toBe(4);
     mesh.playAnimationAt(1, 1, 0.2, 1, LoopOnce);
     const before = poseAt(mesh, 1);
-    mesh.setAnimationBake(mesh.animationBake, true);
-    expect(records(mesh).itemSize).toBe(12);
-    expect(mesh.getAnimationClipAt(1)).toBe(1);
-    expectClose(poseAt(mesh, 1), before);
-    mesh.setAnimationBake(mesh.animationBake, false);
-    expect(records(mesh).itemSize).toBe(4);
-    expectClose(poseAt(mesh, 1), before);
+    for (const [level, itemSize] of [[1, 12], [2, 16], [1, 12], [0, 4], [2, 16], [0, 4]] as const) {
+      mesh.setAnimationBake(mesh.animationBake, level);
+      expect(records(mesh).itemSize).toBe(itemSize);
+      expect(mesh.animationCrossFade).toBe(level);
+      expect(mesh.getAnimationClipAt(1)).toBe(1);
+      expectClose(poseAt(mesh, 1), before);
+    }
+  });
+
+  it('clears running fades and keeps the current clip when the same bake changes crossfade level', () => {
+    for (const [from, to] of [[2, 1], [1, 2], [2, 0]] as const) {
+      const { mesh } = baked(from, 1);
+      mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+      mesh.animationTime = 1;
+      mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
+      mesh.animationTime = 1.25;
+      if (from === 2) mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+      mesh.animationTime = 1.5;
+      mesh.setAnimationBake(mesh.animationBake, to);
+      const current = from === 2 ? referencePose(bendClip(), 4, 0.75, LoopRepeat) : referencePose(stretchClip(), 10, 0.5, LoopRepeat);
+      expectClose(poseAt(mesh, 0), current);
+    }
+  });
+
+  it('rejects crossfade levels other than 0, 1 and 2, leaving bake and records intact', () => {
+    const { mesh, library, rig } = baked(2, 1);
+    mesh.playAnimationAt(0, 1, 0.2, 1, LoopOnce);
+    const buffer = mesh.animationsBuffer;
+    const values = Array.from(records(mesh).array);
+    const fresh = create(skinnedGeometry(), {}, 1);
+    fresh.initSkeleton(rig.skeleton);
+    for (const value of [true, false, 3, -1, 1.5, Number.NaN, '1', null]) {
+      expect(() => {
+        mesh.setAnimationBake(library, value as unknown as 0);
+      }).toThrow(RangeError);
+      expect(() => {
+        fresh.setAnimationBake(library, value as unknown as 0);
+      }).toThrow(RangeError);
+    }
+    expect(mesh.animationsBuffer).toBe(buffer);
+    expect(mesh.animationCrossFade).toBe(2);
+    expect(Array.from(records(mesh).array)).toEqual(values);
+    expect(fresh.animationBake).toBeNull();
+    expect(fresh.animationsBuffer).toBeNull();
+    expect(() => {
+      fresh.setAnimationBake(null, 3 as unknown as 0);
+    }).toThrow(RangeError);
   });
 
   it('resets every record for another bake and removes the bake when initSkeleton changes skeleton', () => {
-    const { mesh, rig } = baked(false, 2);
+    const { mesh, rig } = baked(0, 2);
     mesh.playAnimationAt(0, 1);
     const other = bake(rig.skeleton);
     other.addClip(stretchClip());
@@ -418,7 +463,7 @@ describe('baked playback', () => {
   const loops: Array<[string, AnimationActionLoopStyles]> = [['once', LoopOnce], ['repeat', LoopRepeat], ['ping-pong', LoopPingPong]];
 
   it.each(loops)('reconstructs poses like the reference for %s', (_name, loop) => {
-    const { mesh } = baked(false, 4);
+    const { mesh } = baked(0, 4);
     const bend = bendClip();
     const stretch = stretchClip();
     mesh.animationTime = 10;
@@ -441,7 +486,7 @@ describe('baked playback', () => {
   });
 
   it('keeps the clip time when the speed changes', () => {
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.animationTime = 2;
     mesh.playAnimationAt(0, 0, 0.1, 1, LoopPingPong);
     mesh.animationTime = 3.3;
@@ -456,7 +501,7 @@ describe('baked playback', () => {
   });
 
   it.each([['once', LoopOnce], ['repeat', LoopRepeat]] as Array<[string, AnimationActionLoopStyles]>)('keeps the shown frame when the speed changes (%s)', (_name, loop) => {
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.playAnimationAt(0, 1, 0.1, 1, loop);
     mesh.animationTime = 1.35;
     const pose = poseAt(mesh, 0);
@@ -468,7 +513,7 @@ describe('baked playback', () => {
   });
 
   it('ignores speed changes of instances without playback and holds clips of zero duration', () => {
-    const { mesh, library } = baked(false, 2);
+    const { mesh, library } = baked(0, 2);
     const before = Array.from(records(mesh).array.subarray(0, 8));
     mesh.setAnimationSpeedAt(1, 3);
     expect(Array.from(records(mesh).array.subarray(0, 8))).toEqual(before);
@@ -480,7 +525,7 @@ describe('baked playback', () => {
   });
 
   it('returns to the captured or bind pose when stopped or when a pose is written', () => {
-    const { mesh, rig } = baked(false, 3);
+    const { mesh, rig } = baked(0, 3);
     for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, 1, 0.3);
     mesh.stopAnimationAt(0);
     expect(mesh.getAnimationClipAt(0)).toBe(-1);
@@ -498,7 +543,7 @@ describe('baked playback', () => {
   });
 
   it('copies captured poses and playback with copyBonesAt', () => {
-    const { mesh, rig } = baked(false, 3);
+    const { mesh, rig } = baked(0, 3);
     mesh.playAnimationAt(0, 1, 0.2, 1.5, LoopRepeat);
     mesh.copyBonesAt(1, 0);
     expect(mesh.getAnimationClipAt(1)).toBe(1);
@@ -512,7 +557,7 @@ describe('baked playback', () => {
   });
 
   it('places objects on baked bones with getBoneMatrixAt', () => {
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.playAnimationAt(0, 0, 0.75, 1, LoopOnce);
     const rig = createRig();
     const mixer = new AnimationMixer(rig.armature);
@@ -539,7 +584,7 @@ describe('baked playback', () => {
     ];
     for (const call of withoutBake) expect(call).toThrow(/setAnimationBake/);
 
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.playAnimationAt(0, 1, 0.2, 2, LoopPingPong);
     const before = Array.from(records(mesh).array.subarray(0, 4));
     const invalid: Array<() => void> = [
@@ -571,7 +616,7 @@ describe('baked playback', () => {
 
   it('plays and stops through entities, with and without the entity array', () => {
     for (const createEntityArray of [false, true]) {
-      const { mesh } = baked(false, 2, { createEntityArray });
+      const { mesh } = baked(0, 2, { createEntityArray });
       if (createEntityArray) {
         const instances = mesh.instances as NonNullable<typeof mesh.instances>;
         instances[1].playAnimation(1, 0.2, 1, LoopOnce);
@@ -594,7 +639,7 @@ describe('baked playback', () => {
 
 describe('baked crossfades', () => {
   it('blends from the previous clip over the fade, as the reference', () => {
-    const { mesh } = baked(true, 1);
+    const { mesh } = baked(1, 1);
     const bend = bendClip();
     const stretch = stretchClip();
     mesh.animationTime = 5;
@@ -611,7 +656,7 @@ describe('baked crossfades', () => {
   });
 
   it('fades from and to the captured pose', () => {
-    const { mesh, rig } = baked(true, 1);
+    const { mesh, rig } = baked(1, 1);
     rig.mid.rotation.z = -0.6;
     mesh.setBonesAt(0);
     const captured = poseAt(mesh, 0);
@@ -629,7 +674,7 @@ describe('baked crossfades', () => {
   });
 
   it('starts a new fade from the current clip when a fade is interrupted', () => {
-    const { mesh } = baked(true, 1);
+    const { mesh } = baked(1, 1);
     mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
     mesh.animationTime = 1;
     mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
@@ -642,16 +687,203 @@ describe('baked crossfades', () => {
   });
 
   it('plays without fading when the duration is zero', () => {
-    const { mesh } = baked(true, 1);
+    const { mesh } = baked(1, 1);
     mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
     mesh.playAnimationAt(0, 1, 0.3, 1, LoopOnce, 0);
     expectClose(poseAt(mesh, 0), referencePose(stretchClip(), 10, 0.3, LoopOnce));
   });
 });
 
+/** Reference of crossfade level 2: `current · wo + (1 - wo) · (previous · wi + oldest · (1 - wi))`. */
+function nestedPose(oldest: ArrayLike<number>, previous: ArrayLike<number>, current: ArrayLike<number>, inner: number, outer: number): Float32Array {
+  return lerpPoses(lerpPoses(oldest, previous, inner), current, outer);
+}
+
+function ramp(time: number, start: number, duration: number): number {
+  return Math.min(Math.max((time - start) / duration, 0), 1);
+}
+
+function maxDifference(a: ArrayLike<number>, b: ArrayLike<number>): number {
+  let result = 0;
+  for (let i = 0; i < a.length; i++) result = Math.max(result, Math.abs(a[i] - b[i]));
+  return result;
+}
+
+describe('nested crossfades (level 2)', () => {
+  /** A → B over [1, 2] interrupted at 1.25 by A again from clip time 0.5 over [1.25, 2.25]: two clips, three rows. */
+  function interrupted(): { mesh: InstancedMesh2; rig: Rig; geometry: BufferGeometry } {
+    const result = baked(2, 2);
+    const mesh = result.mesh;
+    mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.25;
+    return result;
+  }
+
+  function expectedInterrupted(time: number): Float32Array {
+    const oldest = referencePose(bendClip(), 4, time, LoopRepeat);
+    const previous = referencePose(stretchClip(), 10, time - 1, LoopRepeat);
+    const current = referencePose(bendClip(), 4, 0.5 + time - 1.25, LoopRepeat);
+    return nestedPose(oldest, previous, current, ramp(time, 1, 1), ramp(time, 1.25, 1));
+  }
+
+  it('keeps the shown pose when a fade is interrupted (A → B → A with two clips) and completes both fades on their own schedules', () => {
+    const { mesh, geometry } = interrupted();
+    const before = poseAt(mesh, 0);
+    expectClose(before, lerpPoses(referencePose(bendClip(), 4, 1.25, LoopRepeat), referencePose(stretchClip(), 10, 0.25, LoopRepeat), 0.25));
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    expectClose(poseAt(mesh, 0), before);
+    for (const time of [1.25, 1.5, 1.8, 2, 2.1, 2.25, 3]) {
+      mesh.animationTime = time;
+      expectClose(poseAt(mesh, 0), expectedInterrupted(time));
+      expect(mesh.getAnimationClipAt(0)).toBe(0);
+      expectContains(mesh.skinBoundingBox, skinnedVertices(geometry, poseAt(mesh, 0)));
+    }
+    expectClose(poseAt(mesh, 0), referencePose(bendClip(), 4, 2.25, LoopRepeat));
+  });
+
+  it('reconstructs single bones of a nested fade equal to the whole pose', () => {
+    const { mesh, rig } = interrupted();
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.6;
+    const pose = expectedInterrupted(1.6);
+    expectClose(poseAt(mesh, 0), pose);
+    const inverse = new Matrix4();
+    for (let bone = 0; bone < 3; bone++) {
+      const expected = new Matrix4().fromArray(pose, bone * 16).multiply(inverse.copy(rig.skeleton.boneInverses[bone]).invert()).premultiply(mesh.bindMatrixInverse);
+      expectClose(mesh.getBoneMatrixAt(0, bone, new Matrix4()).elements, expected.elements);
+    }
+  });
+
+  it('nests fades to and from the captured pose', () => {
+    const { mesh, rig } = baked(2, 1);
+    rig.mid.rotation.z = -0.6;
+    mesh.setBonesAt(0);
+    const captured = poseAt(mesh, 0);
+    mesh.animationTime = 1;
+    mesh.playAnimationAt(0, 0, 0, 1, LoopOnce, 1);
+    mesh.animationTime = 1.5;
+    const before = poseAt(mesh, 0);
+    mesh.stopAnimationAt(0, 1);
+    expectClose(poseAt(mesh, 0), before);
+    for (const time of [1.5, 1.75, 2.2, 2.5]) {
+      mesh.animationTime = time;
+      const clip = referencePose(bendClip(), 4, time - 1, LoopOnce);
+      expectClose(poseAt(mesh, 0), nestedPose(captured, clip, captured, ramp(time, 1, 1), ramp(time, 1.5, 1)));
+    }
+    expect(mesh.getAnimationClipAt(0)).toBe(-1);
+  });
+
+  it('clears both fades with a zero duration, after which a fade starts from the current clip alone', () => {
+    const { mesh } = interrupted();
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.5;
+    mesh.playAnimationAt(0, 1, 0.1, 1, LoopRepeat, 0);
+    expectClose(poseAt(mesh, 0), referencePose(stretchClip(), 10, 0.1, LoopRepeat));
+    mesh.animationTime = 1.7;
+    mesh.playAnimationAt(0, 0, 0, 1, LoopOnce, 0.4);
+    mesh.animationTime = 1.8;
+    expectClose(poseAt(mesh, 0), lerpPoses(referencePose(stretchClip(), 10, 0.4, LoopRepeat), referencePose(bendClip(), 4, 0.1, LoopOnce), 0.25));
+  });
+
+  it.each([[1.4, 'oldest'], [1.7, 'previous']] as const)(
+    'drops the weaker faded-out clip when both fades run (interrupted at %s, keeps the %s clip)', (interruption, kept) => {
+      const { mesh } = baked(2, 1);
+      const a = (time: number): Float32Array => referencePose(bendClip(), 4, time, LoopRepeat);
+      const b = (time: number): Float32Array => referencePose(stretchClip(), 10, time - 1, LoopRepeat);
+      const c = (time: number): Float32Array => referencePose(bendClip(), 4, 0.3 + time - 1.2, LoopRepeat);
+      const d = (time: number): Float32Array => referencePose(stretchClip(), 10, 0.1 + time - interruption, LoopOnce);
+      mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+      mesh.animationTime = 1;
+      mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
+      mesh.animationTime = 1.2;
+      mesh.playAnimationAt(0, 0, 0.3, 1, LoopRepeat, 1);
+      mesh.animationTime = interruption;
+      const before = poseAt(mesh, 0);
+      expectClose(before, nestedPose(a(interruption), b(interruption), c(interruption), ramp(interruption, 1, 1), ramp(interruption, 1.2, 1)));
+      mesh.playAnimationAt(0, 1, 0.1, 1, LoopOnce, 1);
+      const inner = ramp(interruption, 1, 1);
+      const outer = ramp(interruption, 1.2, 1);
+      const bound = 0.5 * (1 - outer) * maxDifference(a(interruption), b(interruption));
+      expect(maxDifference(poseAt(mesh, 0), before)).toBeLessThanOrEqual(bound + TOLERANCE);
+      expect(kept === 'previous').toBe(inner >= 0.5);
+      for (const time of [interruption, interruption + 0.3, 2.2, interruption + 1, 3]) {
+        mesh.animationTime = time;
+        const faded = kept === 'previous' ? b(time) : a(time);
+        expectClose(poseAt(mesh, 0), nestedPose(faded, c(time), d(time), ramp(time, 1.2, 1), ramp(time, interruption, 1)));
+      }
+    }
+  );
+
+  it('replaces running fades with a held blend, whose weight changes keep a nested fade running', () => {
+    const { mesh } = interrupted();
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.5;
+    mesh.setAnimationBlendWeightAt(0, 0.4);
+    for (const time of [1.5, 1.8, 2.5]) {
+      mesh.animationTime = time;
+      const oldest = referencePose(bendClip(), 4, time, LoopRepeat);
+      const previous = referencePose(stretchClip(), 10, time - 1, LoopRepeat);
+      const current = referencePose(bendClip(), 4, 0.5 + time - 1.25, LoopRepeat);
+      expectClose(poseAt(mesh, 0), nestedPose(oldest, previous, current, ramp(time, 1, 1), 0.6));
+    }
+    mesh.blendAnimationAt(0, 1, 0.3, 0.2, 1, LoopRepeat);
+    const blended = (time: number): Float32Array => lerpPoses(
+      referencePose(bendClip(), 4, 0.5 + time - 1.25, LoopRepeat), referencePose(stretchClip(), 10, 0.2 + time - 2.5, LoopRepeat), 0.3
+    );
+    expectClose(poseAt(mesh, 0), blended(2.5));
+    mesh.animationTime = 2.7;
+    expectClose(poseAt(mesh, 0), blended(2.7));
+    const before = poseAt(mesh, 0);
+    mesh.playAnimationAt(0, 1, 0, 1, LoopOnce, 1);
+    expectClose(poseAt(mesh, 0), before);
+    mesh.animationTime = 3.2;
+    expectClose(poseAt(mesh, 0), lerpPoses(blended(3.2), referencePose(stretchClip(), 10, 0.5, LoopOnce), 0.5));
+  });
+
+  it('copies, grows and shares nested records, marking only the changed record', () => {
+    const { mesh } = interrupted();
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopRepeat, 1);
+    mesh.animationTime = 1.5;
+    mesh.copyBonesAt(1, 0);
+    expectClose(poseAt(mesh, 1), expectedInterrupted(1.5));
+    mesh.resizeCapacity(70);
+    expectClose(poseAt(mesh, 0), expectedInterrupted(1.5));
+    mesh.addInstances(1);
+    expect(mesh.getAnimationClipAt(2)).toBe(-1);
+    expectClose(poseAt(mesh, 2), identityPose());
+    mesh.addLOD(skinnedGeometry(0.1), material(), 10);
+    const level = (mesh.LODInfo as NonNullable<typeof mesh.LODInfo>).objects[1];
+    expect(level.animationsBuffer).toBe(mesh.animationsBuffer);
+    expect(level.animationCrossFade).toBe(2);
+
+    const marked = baked(2, 200, { capacity: 20000 }).mesh;
+    const buffer = records(marked);
+    buffer.partialUpdate = true;
+    marked.playAnimationAt(7, 0);
+    marked.playAnimationAt(7, 1, 0, 1, LoopOnce, 0.5);
+    const writes = [
+      () => {
+        marked.playAnimationAt(7, 0, 0.2, 1, LoopOnce, 0.5);
+      },
+      () => {
+        marked.setAnimationBlendWeightAt(7, 0.3);
+      }
+    ];
+    for (const write of writes) {
+      const logged = listedIds(buffer);
+      const version = buffer.version;
+      write();
+      expect(buffer.version).toBe(version + 1);
+      expectListed(buffer, logged, 7);
+    }
+  });
+});
+
 describe('baked records lifecycle and uploads', () => {
   it('starts new, reused and grown IDs not baked and preserves records across growth', () => {
-    for (const crossFade of [false, true]) {
+    for (const crossFade of [0, 1, 2] as const) {
       const { mesh } = baked(crossFade, 1, { capacity: 1 });
       mesh.playAnimationAt(0, 1, 0.3, 1, LoopOnce);
       const pose = poseAt(mesh, 0);
@@ -673,7 +905,7 @@ describe('baked records lifecycle and uploads', () => {
   });
 
   it('marks only the changed record and nothing when the clock advances', () => {
-    const { mesh } = baked(true, 200, { capacity: 20000 });
+    const { mesh } = baked(1, 200, { capacity: 20000 });
     mesh.computeBVH();
     const move = vi.spyOn(mesh.bvh as NonNullable<typeof mesh.bvh>, 'move');
     const buffer = records(mesh);
@@ -698,7 +930,7 @@ describe('baked records lifecycle and uploads', () => {
   });
 
   it('shares the clock of the owner with its LOD levels', () => {
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.addLOD(skinnedGeometry(0.1), material(), 10);
     const level = (mesh.LODInfo as NonNullable<typeof mesh.LODInfo>).objects[1];
     mesh.animationTime = 3.25;
@@ -734,7 +966,7 @@ describe('lazy pose storage', () => {
   });
 
   it('never creates pose storage for a mesh driven only by the bake', () => {
-    const { mesh } = baked(true, 3);
+    const { mesh } = baked(1, 3);
     for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, id % 2, 0.1 * id, 1, LoopRepeat, 0.2);
     mesh.animationTime = 0.5;
     mesh.stopAnimationAt(1, 0.25);
@@ -780,7 +1012,7 @@ describe('baked bounds', () => {
     const library = bake(rig.skeleton);
     library.addClip(bendClip(), 4, rig.armature);
     library.addClip(stretchClip(), 10, rig.armature);
-    mesh.setAnimationBake(library, true, highPrecision);
+    mesh.setAnimationBake(library, 1, highPrecision);
     const clips: Array<[AnimationClip, number]> = [[bendClip(), 4], [stretchClip(), 10]];
     expectContains(mesh.skinBoundingBox, sampledVertices(geometry, clips));
     if (highPrecision) expectBoxClose(mesh.skinBoundingBox, framesBox(geometry, library));
@@ -801,7 +1033,7 @@ describe('baked bounds', () => {
     const library = bake(rig.skeleton);
     library.addClip(bendClip(), 4, rig.armature);
     library.addClip(stretchClip(), 10, rig.armature);
-    exact.setAnimationBake(library, false, true);
+    exact.setAnimationBake(library, 0, true);
     hull.setAnimationBake(library);
     const exactBox = (exact.skinBoundingBox as Box3).clone();
     const hullBox = (hull.skinBoundingBox as Box3).clone();
@@ -849,12 +1081,12 @@ describe('baked bounds', () => {
     mesh.expandSkinBoundingBox();
     rig.mid.position.x = 0;
     const expanded = (mesh.skinBoundingBox as Box3).clone();
-    mesh.setAnimationBake(library, true);
+    mesh.setAnimationBake(library, 1);
     expect(mesh.skinBoundingBox?.equals(expanded)).toBe(true);
-    mesh.setAnimationBake(library, true, true);
+    mesh.setAnimationBake(library, 1, true);
     expectBoxClose(mesh.skinBoundingBox, framesBox(geometry, library));
-    expect(mesh.animationCrossFade).toBe(true);
-    mesh.setAnimationBake(library, false, true);
+    expect(mesh.animationCrossFade).toBe(1);
+    mesh.setAnimationBake(library, 0, true);
     expectBoxClose(mesh.skinBoundingBox, framesBox(geometry, library));
     library.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
     expectBoxClose(mesh.skinBoundingBox, framesBox(geometry, library));
@@ -889,7 +1121,7 @@ describe('baked bounds', () => {
     hull.initSkeleton(rig.skeleton);
     const library = bake(rig.skeleton);
     library.addClip(stretchClip(), 10, rig.armature);
-    exact.setAnimationBake(library, false, true);
+    exact.setAnimationBake(library, 0, true);
     hull.setAnimationBake(library);
     expect((hull.skinBoundingBox as Box3).clone().expandByScalar(1e-6).containsBox(exact.skinBoundingBox as Box3)).toBe(true);
     const reads = vi.spyOn(geometry.getAttribute('skinWeight'), 'getComponent');
@@ -919,18 +1151,18 @@ describe('baked bounds', () => {
     mesh.initSkeleton(rig.skeleton);
     const library = bake(rig.skeleton);
     library.addClip(bendClip(), 4, rig.armature);
-    mesh.setAnimationBake(library, false, true);
+    mesh.setAnimationBake(library, 0, true);
     const box = (mesh.skinBoundingBox as NonNullable<typeof mesh.skinBoundingBox>).clone();
     const reads = vi.spyOn(geometry.getAttribute('skinWeight'), 'getComponent');
-    mesh.setAnimationBake(library, true, true);
-    mesh.setAnimationBake(library, false, true);
+    mesh.setAnimationBake(library, 1, true);
+    mesh.setAnimationBake(library, 0, true);
     expect(reads).not.toHaveBeenCalled();
     expect(mesh.skinBoundingBox?.equals(box)).toBe(true);
-    mesh.setAnimationBake(bake(rig.skeleton), false, true);
+    mesh.setAnimationBake(bake(rig.skeleton), 0, true);
     expect(reads).not.toHaveBeenCalled();
     const other = bake(rig.skeleton);
     other.addClip(stretchClip(), 10, rig.armature);
-    mesh.setAnimationBake(other, false, true);
+    mesh.setAnimationBake(other, 0, true);
     expect(reads).toHaveBeenCalled();
   });
 
@@ -1044,7 +1276,7 @@ describe('half-float bakes', () => {
     const geometry = skinnedGeometry();
     const mesh = create(geometry, {}, 1);
     mesh.initSkeleton(rig.skeleton);
-    mesh.setAnimationBake(half, false, true);
+    mesh.setAnimationBake(half, 0, true);
     mesh.playAnimationAt(0, 1, 0.13, 1, LoopOnce);
     const frames = half.getClipFrames(1);
     const position = 0.13 * 10;
@@ -1184,7 +1416,7 @@ describe('baked raycasting', () => {
     const library = bake(rig.skeleton);
     library.addClip(bendClip(), 4, rig.armature);
     library.addClip(stretchClip(), 10, rig.armature);
-    mesh.setAnimationBake(library, true);
+    mesh.setAnimationBake(library, 1);
     mesh.animationTime = 1;
     const expected: Array<Float32Array | null> = [];
     for (let id = 0; id < 3; id++) mesh.setMatrixAt(id, new Matrix4().makeTranslation(id * 2 - 2, 0, 0));
@@ -1353,7 +1585,7 @@ describe('SkeletalAnimationBake clips and texture', () => {
   });
 
   it('finds the clip of every frame among many clips', () => {
-    const { mesh, rig, library } = baked(false, 9);
+    const { mesh, rig, library } = baked(0, 9);
     for (const fps of [3, 7, 1, 12, 2, 5, 30]) library.addClip(fps % 2 === 0 ? bendClip() : stretchClip(), fps);
     let frame = 0;
     for (let clip = 0; clip < library.clipCount; clip++) {
@@ -1413,7 +1645,7 @@ describe('SkeletalAnimationBake clips and texture', () => {
 
 describe('baked clip ends', () => {
   it('reports the time left until LoopOnce clips end, as the reference', () => {
-    const { mesh } = baked(false, 12);
+    const { mesh } = baked(0, 12);
     mesh.animationTime = 2;
     const plays: Array<[number, number, number, AnimationActionLoopStyles]> = [
       [0, 0.25, 1, LoopOnce], [0, 0.25, 2, LoopOnce], [0, 0.25, -0.5, LoopOnce], [0, -0.5, 1, LoopOnce], [0, 1.5, 1, LoopOnce],
@@ -1449,7 +1681,7 @@ describe('baked clip ends', () => {
   });
 
   it('reports the time left of the current clip while it fades in and for clips of zero duration', () => {
-    const { mesh, rig, library } = baked(true, 2);
+    const { mesh, rig, library } = baked(1, 2);
     const still = library.addClip(new AnimationClip('still', 0, [new VectorKeyframeTrack('mid.position', [0], [0.4, 1, 0])]));
     mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat);
     mesh.animationTime = 1;
@@ -1467,7 +1699,7 @@ describe('baked clip ends', () => {
     plain.initSkeleton(rig.skeleton);
     expect(() => plain.getAnimationTimeLeftAt(0)).toThrow(/setAnimationBake/);
     expect(() => plain.isAnimationFinishedAt(0)).toThrow(/setAnimationBake/);
-    const { mesh } = baked(false, 1);
+    const { mesh } = baked(0, 1);
     mesh.addLOD(skinnedGeometry(0.1), material(), 10);
     const level = (mesh.LODInfo as NonNullable<typeof mesh.LODInfo>).objects[1];
     expect(() => level.getAnimationTimeLeftAt(0)).toThrow(Error);
@@ -1476,7 +1708,7 @@ describe('baked clip ends', () => {
 
 describe('held blends', () => {
   it('blends the playing clip with a second clip at a held weight, as the reference', () => {
-    const { mesh, geometry } = baked(true, 1);
+    const { mesh, geometry } = baked(1, 1);
     const bend = bendClip();
     const stretch = stretchClip();
     mesh.animationTime = 1;
@@ -1503,7 +1735,7 @@ describe('held blends', () => {
   });
 
   it('replaces the blend on the next play, stop or fade, and blends from the captured pose', () => {
-    const { mesh, rig } = baked(true, 3);
+    const { mesh, rig } = baked(1, 3);
     const bend = bendClip();
     const stretch = stretchClip();
     for (let id = 0; id < 3; id++) {
@@ -1527,7 +1759,7 @@ describe('held blends', () => {
   });
 
   it('freezes a running fade at the given weight', () => {
-    const { mesh } = baked(true, 1);
+    const { mesh } = baked(1, 1);
     mesh.animationTime = 5;
     mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
     mesh.playAnimationAt(0, 1, 0, 1, LoopRepeat, 1);
@@ -1540,7 +1772,7 @@ describe('held blends', () => {
   });
 
   it('marks only the blended record', () => {
-    const { mesh } = baked(true, 200, { capacity: 20000 });
+    const { mesh } = baked(1, 200, { capacity: 20000 });
     const buffer = records(mesh);
     buffer.partialUpdate = true;
     mesh.playAnimationAt(7, 0);
@@ -1566,7 +1798,7 @@ describe('held blends', () => {
     expect(() => {
       plain.setAnimationBlendWeightAt(0, 0.5);
     }).toThrow(/setAnimationBake/);
-    const single = baked(false, 1).mesh;
+    const single = baked(0, 1).mesh;
     expect(() => {
       single.blendAnimationAt(0, 0);
     }).toThrow(/crossFade/);
@@ -1574,7 +1806,7 @@ describe('held blends', () => {
       single.setAnimationBlendWeightAt(0, 0.5);
     }).toThrow(/crossFade/);
 
-    const { mesh } = baked(true, 1);
+    const { mesh } = baked(1, 1);
     mesh.playAnimationAt(0, 1, 0.2, 2, LoopPingPong);
     mesh.blendAnimationAt(0, 0, 0.4);
     const before = Array.from(records(mesh).array.subarray(0, 12));
@@ -1608,14 +1840,14 @@ describe('baked playback through entities and single bones', () => {
       target.blendAnimation(1, 0.4, 0.1);
       target.setAnimationBlendWeight(0.6);
     };
-    const expected = baked(true, 1).mesh;
+    const expected = baked(1, 1).mesh;
     expected.playAnimationAt(0, 0, 0.25, 1, LoopOnce);
     expected.setAnimationSpeedAt(0, 2);
     expected.blendAnimationAt(0, 1, 0.4, 0.1);
     expected.setAnimationBlendWeightAt(0, 0.6);
     const reference = Array.from(records(expected).array.subarray(0, 12));
     for (const createEntityArray of [false, true]) {
-      const { mesh } = baked(true, 2, { createEntityArray });
+      const { mesh } = baked(1, 2, { createEntityArray });
       const results: unknown[] = [];
       if (createEntityArray) calls((mesh.instances as NonNullable<typeof mesh.instances>)[1], results);
       else {
@@ -1629,7 +1861,7 @@ describe('baked playback through entities and single bones', () => {
   });
 
   it('reconstructs single bones equal to the whole pose for every playback state', () => {
-    const { mesh, rig } = baked(true, 6, {}, new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0));
+    const { mesh, rig } = baked(1, 6, {}, new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0));
     mesh.animationTime = 1;
     mesh.playAnimationAt(0, 0, 0.3, 1, LoopRepeat);
     mesh.playAnimationAt(1, 0, 0.1, 1, LoopRepeat);

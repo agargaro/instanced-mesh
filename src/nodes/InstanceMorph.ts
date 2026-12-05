@@ -1,13 +1,14 @@
 import type { BufferAttribute, BufferGeometry, Event, InterleavedBufferAttribute, Mesh } from 'three';
 import { DataArrayTexture, FloatType } from 'three';
 import {
-  float, If, int, ivec2, Loop, mix, normalLocal, positionLocal, positionPrevious, property, texture, uniform, varying, vec3, vec4,
+  float, If, int, ivec2, Loop, mix, normalLocal, positionLocal, positionPrevious, property, uniform, varying, vec3, vec4,
   vertexColor, vertexIndex
 } from 'three/tsl';
 import type { Node, NodeBuilder, NodeFrame, TextureNode } from 'three/webgpu';
 import type { InstanceBuffer, InstanceItemReader } from '../core/InstanceBuffer.js';
 import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import { morphsInstanceColors } from '../utils/morphAttributes.js';
+import { dataTextureNode } from './DataTextureNode.js';
 import { instanceId } from './InstanceId.js';
 
 type MorphTargetList = ArrayLike<BufferAttribute | InterleavedBufferAttribute>;
@@ -87,7 +88,7 @@ export function createMorphInput(mesh: InstancedMesh2, builder: NodeBuilder): Mo
 
   return {
     weights: buffer.adapter.createItemReader(instanceId(builder, mesh)), count: Math.min(targets.count, buffer.itemSize),
-    texture: texture(targets.texture), position: getTexel(vertexTexel, positionOffset, image.width, image.height),
+    texture: dataTextureNode(targets.texture), position: getTexel(vertexTexel, positionOffset, image.width, image.height),
     normal: morphsNormals ? getTexel(vertexTexel, targets.normalOffset, image.width, image.height) : null,
     color: morphsColors ? getTexel(vertexTexel, targets.colorOffset, image.width, image.height) : null
   };

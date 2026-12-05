@@ -37,7 +37,7 @@ describe('per-object resource hooks', () => {
     vi.spyOn(NodeMaterial.prototype, 'setupPosition').mockReturnValue(positionLocal);
     patchSetupPosition();
     try {
-      const builder = { object: mesh } as unknown as NodeBuilder;
+      const builder = { context: {}, object: mesh } as unknown as NodeBuilder;
       new NodeMaterial().setupPosition(builder);
       expect(instanceNodes.instancedTransform).toHaveBeenCalledWith(builder, mesh);
       expect(prepareDraw).not.toHaveBeenCalled();

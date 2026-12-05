@@ -10,3 +10,4 @@ playwright-report/
 benchmarks/results/
 benchmarks/*.jsonl
 dist-site/
+dist/

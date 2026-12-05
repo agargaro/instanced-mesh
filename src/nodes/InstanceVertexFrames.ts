@@ -1,14 +1,15 @@
 import type { BufferGeometry, Mesh } from 'three';
-import { float, If, int, ivec2, mix, normalLocal, positionLocal, positionPrevious, reference, texture, uniform, vec3, vec4, vertexIndex } from 'three/tsl';
+import { float, If, int, ivec2, mix, normalLocal, positionLocal, positionPrevious, reference, uniform, vec3, vec4, vertexIndex } from 'three/tsl';
 import type { Node, NodeBuilder, NodeFrame, TextureNode } from 'three/webgpu';
 import type { InstanceBuffer } from '../core/InstanceBuffer.js';
 import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { MorphAnimationBake } from '../core/MorphAnimationBake.js';
 import { bakeTextureShift, bakeTextureWidth } from '../core/BakeTexture.js';
 import { getFrameTexels, getVertexStride } from '../core/VertexFrames.js';
-import { playbackRowSize } from '../utils/animationRecords.js';
+import { nestedRecordSize, playbackRowSize } from '../utils/animationRecords.js';
 import { morphsInstanceColors } from '../utils/morphAttributes.js';
-import { createFramePair, getFadeWeight } from './AnimationPlayback.js';
+import { createFramePair, getFadeWeight, getInnerFadeWeight } from './AnimationPlayback.js';
+import { dataTextureNode } from './DataTextureNode.js';
 import type { FramePair } from './AnimationPlayback.js';
 import { instanceId } from './InstanceId.js';
 import { createMorphInput, morphColorBase, morphColorSum, sumTargets, updateRelative } from './InstanceMorph.js';
@@ -63,18 +64,32 @@ function addPlaybackRows(builder: NodeBuilder, mesh: InstancedMesh2, input: Vert
   const rows = records.adapter.createItemReader(instanceId(builder, mesh));
   const clock = reference('animationTime', 'float', null);
   const frameTexels = uniform(0).onObjectUpdate(getDrawnFrameTexels);
-  const current = createFramePair(rows.row(0).toVar(), clock, frameTexels, input.interpolate);
+  const pairAt = (row: number): FramePair => createFramePair(rows.row(row).toVar(), clock, frameTexels, input.interpolate);
 
   if (records.itemSize === playbackRowSize) {
-    addRow(input, shape, current, float(1));
+    addRow(input, shape, pairAt(0), float(1));
     return;
   }
 
-  const fade = getFadeWeight(rows.row(2).toVar(), clock);
+  const fadeRow = rows.row(2).toVar();
+  const fade = getFadeWeight(fadeRow, clock);
+  const nested = records.itemSize === nestedRecordSize;
 
-  addRow(input, shape, current, fade);
+  addRow(input, shape, pairAt(0), fade);
   If(fade.lessThan(1), () => {
-    addRow(input, shape, createFramePair(rows.row(1).toVar(), clock, frameTexels, input.interpolate), fade.oneMinus());
+    addFadedRows(input, shape, pairAt, fade.oneMinus(), nested ? getInnerFadeWeight(fadeRow, clock) : null);
+  });
+}
+
+function addFadedRows(input: VertexFramesInput, shape: MorphShape, pairAt: (row: number) => FramePair, faded: Node<'float'>, inner: Node<'float'> | null): void {
+  if (inner === null) {
+    addRow(input, shape, pairAt(1), faded);
+    return;
+  }
+
+  addRow(input, shape, pairAt(1), faded.mul(inner));
+  If(inner.lessThan(1), () => {
+    addRow(input, shape, pairAt(3), faded.mul(inner.oneMinus()));
   });
 }
 
@@ -162,7 +177,7 @@ function getFramesNode(bake: MorphAnimationBake, geometry: BufferGeometry): Text
 
   if (node !== undefined) return node;
 
-  const created: TextureNode = texture(bake.getVertexTexture(geometry));
+  const created = dataTextureNode(bake.getVertexTexture(geometry));
 
   created.onRenderUpdate(() => bake.getVertexTexture(geometry));
   nodes.set(geometry, created);

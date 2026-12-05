@@ -3,7 +3,9 @@ import type { InstanceBuffer } from '../core/InstanceBuffer.js';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { MorphAnimationBake } from '../core/MorphAnimationBake.js';
 import { MorphBounds } from '../core/MorphBounds.js';
-import { getFadeWeight, getFramePosition, getRowFirstFrame, playbackRowSize } from '../utils/animationRecords.js';
+import {
+  fadeRowOffset, getFadeWeight, getFramePosition, getInnerFadeWeight, getRowFirstFrame, nestedRecordSize, oldestRowOffset, playbackRowSize, previousRowOffset
+} from '../utils/animationRecords.js';
 import { getGeometryBoundingBox, getGeometryBoundingSphere } from '../utils/getGeometryBounds.js';
 
 declare module '../core/InstancedMesh2.js' {
@@ -22,6 +24,7 @@ declare module '../core/InstancedMesh2.js' {
 }
 
 const _fadeWeights: number[] = [];
+const _oldestWeights: number[] = [];
 
 InstancedMesh2.prototype.writeMorphWeights = function (this: InstancedMesh2, id, out, count) {
   const owner = this._instanceOwner;
@@ -31,7 +34,7 @@ InstancedMesh2.prototype.writeMorphWeights = function (this: InstancedMesh2, id,
 
   writeRowWeights(owner, records.array, offset, id, clock, out, count);
   if (records.itemSize !== playbackRowSize) {
-    blendFadeWeights(owner, records.array, offset, id, clock, out, count);
+    blendFadeWeights(owner, records, offset, id, clock, out, count);
   }
 };
 
@@ -102,13 +105,29 @@ function writeRowWeights(owner: InstancedMesh2, record: Float32Array, offset: nu
   }
 }
 
-function blendFadeWeights(owner: InstancedMesh2, record: Float32Array, offset: number, id: number, clock: number, out: number[], count: number): void {
-  const weight = getFadeWeight(record, offset + 2 * playbackRowSize, clock);
+function blendFadeWeights(owner: InstancedMesh2, records: InstanceBuffer, offset: number, id: number, clock: number, out: number[], count: number): void {
+  const record = records.array;
+  const weight = getFadeWeight(record, offset + fadeRowOffset, clock);
 
   if (weight >= 1) return;
 
-  writeRowWeights(owner, record, offset + playbackRowSize, id, clock, _fadeWeights, count);
+  writeRowWeights(owner, record, offset + previousRowOffset, id, clock, _fadeWeights, count);
+  if (records.itemSize === nestedRecordSize) {
+    blendOldestWeights(owner, record, offset, id, clock, count);
+  }
+
   for (let i = 0; i < count; i++) {
     out[i] = _fadeWeights[i] * (1 - weight) + out[i] * weight;
+  }
+}
+
+function blendOldestWeights(owner: InstancedMesh2, record: Float32Array, offset: number, id: number, clock: number, count: number): void {
+  const weight = getInnerFadeWeight(record, offset + fadeRowOffset, clock);
+
+  if (weight >= 1) return;
+
+  writeRowWeights(owner, record, offset + oldestRowOffset, id, clock, _oldestWeights, count);
+  for (let i = 0; i < count; i++) {
+    _fadeWeights[i] = _oldestWeights[i] * (1 - weight) + _fadeWeights[i] * weight;
   }
 }

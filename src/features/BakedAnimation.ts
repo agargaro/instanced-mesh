@@ -7,8 +7,9 @@ import type { AnimationBake } from '../core/InstancedMesh2.js';
 import type { SkeletalAnimationBake } from '../core/SkeletalAnimationBake.js';
 import type { SkinBounds } from '../core/SkinBounds.js';
 import {
-  applyLoop, getRawFramePosition, getRowFirstFrame, getRowLoop, loopOnceCode, loopPingPongCode, loopRepeatCode, playbackRowSize,
-  reduceFramePosition, writeFadeRow, writeStoppedRecords, writeStoppedRow
+  applyLoop, crossFadeRecordSizes, fadeRowOffset, getFadeWeight, getInnerFadeWeight, getRawFramePosition, getRowFirstFrame, getRowLoop, loopOnceCode,
+  loopPingPongCode, loopRepeatCode, nestedRecordSize, oldestRowOffset, playbackRowSize, previousRowOffset, reduceFramePosition, writeFadeRow,
+  writeStoppedRecords, writeStoppedRow
 } from '../utils/animationRecords.js';
 import './MorphAnimation.js';
 import './Skinning.js';
@@ -17,10 +18,10 @@ declare module '../core/InstancedMesh2.js' {
   interface InstancedMesh2 {
     /**
      * Sets the clips the instances can play on the GPU, or removes them with `null`. Every instance starts without playback.
-     * @param crossFade Whether instances can fade between poses or shapes: 12 values per instance instead of 4.
+     * @param crossFade 0: no fades (4 values per instance); 1: fades and blends (12); 2: an interrupted fade keeps fading out (16).
      * @param highPrecision Skeletal bakes only: bounds the frames by skinning every vertex instead of per-bone convex hulls.
      */
-    setAnimationBake(bake: AnimationBake | null, crossFade?: boolean, highPrecision?: boolean): void;
+    setAnimationBake(bake: AnimationBake | null, crossFade?: 0 | 1 | 2, highPrecision?: boolean): void;
     /**
      * Plays a baked clip; with `fadeDuration > 0` the pose shown now fades out over `fadeDuration` seconds.
      * @param time Clip time at the current `animationTime`, in seconds.
@@ -60,13 +61,14 @@ declare module '../core/InstancedMesh2.js' {
 }
 
 const bakeMessage = 'Call setAnimationBake before playing baked animations.';
-const crossFadeMessage = 'Fades and blends require setAnimationBake with crossFade enabled.';
+const crossFadeMessage = 'Fades and blends require setAnimationBake with crossFade 1 or 2.';
 
-InstancedMesh2.prototype.setAnimationBake = function (this: InstancedMesh2, bake, crossFade = false, highPrecision = false) {
+InstancedMesh2.prototype.setAnimationBake = function (this: InstancedMesh2, bake, crossFade = 0, highPrecision = false) {
+  checkCrossFade(crossFade);
   checkBake(this, bake);
   buildMorphFrames(this, bake);
 
-  const itemSize = crossFade ? 3 * playbackRowSize : playbackRowSize;
+  const itemSize = crossFadeRecordSizes[crossFade];
   const sameBake = bake === this.animationBake;
 
   if (!sameBake || (bake !== null && itemSize !== this._animationBuffer?.itemSize)) {
@@ -101,7 +103,10 @@ InstancedMesh2.prototype.playAnimationAt = function (this: InstancedMesh2, id, c
   const offset = id * records.itemSize;
   const clock = Math.fround(this._animationTime);
 
-  startFade(records, offset, clock, fadeDuration);
+  if (records.itemSize !== playbackRowSize) {
+    startFade(records, offset, clock, fadeDuration);
+  }
+
   writePlayingRow(records.array, offset, clips, clip, loopCode, speed, time - clock * speed);
   records.markDirty(id);
 };
@@ -135,7 +140,10 @@ InstancedMesh2.prototype.stopAnimationAt = function (this: InstancedMesh2, id, f
 
   const offset = id * records.itemSize;
 
-  startFade(records, offset, Math.fround(this._animationTime), fadeDuration);
+  if (records.itemSize !== playbackRowSize) {
+    startFade(records, offset, Math.fround(this._animationTime), fadeDuration);
+  }
+
   writeStoppedRow(records.array, offset);
   records.markDirty(id);
 };
@@ -198,15 +206,17 @@ InstancedMesh2.prototype.blendAnimationAt = function (this: InstancedMesh2, id, 
   const offset = id * records.itemSize;
   const clock = Math.fround(this._animationTime);
 
-  writePlayingRow(records.array, offset + playbackRowSize, clips, clip, loopCode, speed, time - clock * speed);
-  writeFadeRow(records.array, offset + 2 * playbackRowSize, 0, 1 - weight);
+  writePlayingRow(records.array, offset + previousRowOffset, clips, clip, loopCode, speed, time - clock * speed);
+  writeFadeRow(records.array, offset + fadeRowOffset, 0, 1 - weight);
   records.markDirty(id);
 };
 
 InstancedMesh2.prototype.setAnimationBlendWeightAt = function (this: InstancedMesh2, id, weight) {
   const records = getBlendRecords(this, weight);
+  const fadeOffset = id * records.itemSize + fadeRowOffset;
 
-  writeFadeRow(records.array, id * records.itemSize + 2 * playbackRowSize, 0, 1 - weight);
+  records.array[fadeOffset] = 0;
+  records.array[fadeOffset + 1] = 1 - weight;
   records.markDirty(id);
 };
 
@@ -257,6 +267,10 @@ function syncBakeBounds(mesh: InstancedMesh2, sameBake: boolean, highPrecision: 
   } else {
     mesh.syncBakedSkinBounds();
   }
+}
+
+function checkCrossFade(crossFade: number): void {
+  if (crossFade !== 0 && crossFade !== 1 && crossFade !== 2) throw new RangeError('"crossFade" must be 0, 1 or 2.');
 }
 
 function checkBake(mesh: InstancedMesh2, bake: AnimationBake | null): void {
@@ -349,18 +363,40 @@ function checkFade(records: InstanceBuffer, fadeDuration: number): void {
 }
 
 function startFade(records: InstanceBuffer, offset: number, clock: number, fadeDuration: number): void {
-  if (records.itemSize === playbackRowSize) return;
-
   const array = records.array;
-  const fadeOffset = offset + 2 * playbackRowSize;
+  const fadeOffset = offset + fadeRowOffset;
 
   if (fadeDuration === 0) {
     writeFadeRow(array, fadeOffset, 0, 1);
     return;
   }
 
-  array.copyWithin(offset + playbackRowSize, offset, offset + playbackRowSize);
-  writeFadeRow(array, fadeOffset, 1 / fadeDuration, -clock / fadeDuration);
+  const rate = 1 / fadeDuration;
+  const phase = -clock / fadeDuration;
+  const nests = records.itemSize === nestedRecordSize && getFadeWeight(array, fadeOffset, clock) < 1;
+
+  if (nests) {
+    nestFade(array, offset, clock);
+    array[fadeOffset] = rate;
+    array[fadeOffset + 1] = phase;
+    return;
+  }
+
+  array.copyWithin(offset + previousRowOffset, offset, offset + playbackRowSize);
+  writeFadeRow(array, fadeOffset, rate, phase);
+}
+
+function nestFade(array: Float32Array, offset: number, clock: number): void {
+  const fadeOffset = offset + fadeRowOffset;
+  const previousOffset = offset + previousRowOffset;
+
+  if (getInnerFadeWeight(array, fadeOffset, clock) >= 0.5) {
+    array.copyWithin(offset + oldestRowOffset, previousOffset, previousOffset + playbackRowSize);
+  }
+
+  array.copyWithin(previousOffset, offset, offset + playbackRowSize);
+  array[fadeOffset + 2] = array[fadeOffset];
+  array[fadeOffset + 3] = array[fadeOffset + 1];
 }
 
 function createRecords(owner: InstancedMesh2, itemSize: number, previous: InstanceBuffer | null): InstanceBuffer {

@@ -1097,7 +1097,10 @@ describe('LOD levels proven by the BVH', () => {
     return mesh.bvh as NonNullable<InstancedMesh2['bvh']>;
   }
 
-  /** Two identical BVH meshes: the first proves levels in the BVH, the second (without automatic BVH updates) chooses each level from its matrix. */
+  /**
+   * Two identical BVH meshes: the first proves levels in the BVH, the second chooses each level from its matrix (its BVH reports the
+   * metric point outside its bounds, which falls back to the per-instance levels with the same candidates).
+   */
   function twins(setup: Setup, config: BVHParams, parent: Group): [InstancedMesh2, InstancedMesh2] {
     const result: InstancedMesh2[] = [];
     for (let i = 0; i < 2; i++) {
@@ -1105,7 +1108,7 @@ describe('LOD levels proven by the BVH', () => {
       parent.add(mesh);
       setup(mesh);
       mesh.computeBVH(config);
-      mesh.autoUpdateBVH = i === 0;
+      if (i === 1) vi.spyOn(bvhOf(mesh), 'boundsContain').mockReturnValue(false);
       result.push(mesh);
     }
     parent.updateMatrixWorld(true);
@@ -1215,7 +1218,29 @@ describe('LOD levels proven by the BVH', () => {
     expect(moved).toBeGreaterThan(0);
   });
 
-  it('chooses levels from the matrices of instances whose leaves are not updated', () => {
+  it('proves levels in the BVH without automatic updates, from leaves moved by hand', () => {
+    const mesh = create(box(0.2));
+    mesh.addInstances(2);
+    place(mesh, 0, 0, 0, -1);
+    place(mesh, 1, 0, 0, -5);
+    mesh.addLOD(box(0.2), track(new MeshBasicMaterial()), 3);
+    mesh.computeBVH();
+    mesh.updateMatrixWorld(true);
+    mesh.autoUpdateBVH = false;
+    place(mesh, 0, 0, 0, -5);
+    place(mesh, 1, 0, 0, -1);
+    bvhOf(mesh).move(0);
+    bvhOf(mesh).move(1);
+    const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
+    const camera = perspective(new Vector3());
+    mesh.performFrustumCulling(camera);
+    expect(spy).toHaveBeenCalledOnce();
+    expect(levelOf(mesh, 0)).toBe(1);
+    expect(levelOf(mesh, 1)).toBe(0);
+    expectReference(mesh, camera, camera, false, true);
+  });
+
+  it('proves the level of a stale leaf without automatic updates: keeping leaves around their instances is up to the user', () => {
     const mesh = create(box(0.2));
     mesh.addInstances(1);
     place(mesh, 0, 0, 0, -1);
@@ -1226,8 +1251,8 @@ describe('LOD levels proven by the BVH', () => {
     place(mesh, 0, 0, 0, -5);
     const spy = vi.spyOn(bvhOf(mesh), 'frustumCullingLOD');
     mesh.performFrustumCulling(perspective(new Vector3()));
-    expect(spy).not.toHaveBeenCalled();
-    expect(levelOf(mesh, 0)).toBe(1);
+    expect(spy).toHaveBeenCalledOnce();
+    expect(levelOf(mesh, 0)).toBe(0);
   });
 
   it('passes proven and per-instance levels to onFrustumEnter and lets it reject IDs', () => {
