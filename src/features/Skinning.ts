@@ -1,5 +1,5 @@
 import type { AnimationClip, Box3, Object3D, Skeleton, Sphere } from 'three';
-import { AttachedBindMode, Matrix4 } from 'three';
+import { Matrix4 } from 'three';
 import { InstanceBuffer } from '../core/InstanceBuffer.js';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { SkeletalAnimationBake } from '../core/SkeletalAnimationBake.js';
@@ -51,7 +51,6 @@ declare module '../core/InstancedMesh2.js' {
     /** Sets `skinBoundingBox` to `box` and keeps it: baked frames no longer expand it, until a compute call or `initSkeleton`. */
     setSkinBoundingBox(box: Box3): void;
 
-    /** @internal Updates `bindMatrixInverse` from `bindMode`, as `SkinnedMesh.updateMatrixWorld`. */ updateBindMatrixInverse(): void;
     /** @internal Pose bounds through `bindMatrixInverse`, or the geometry bounds when the owner draws rigid. Reused. */
     getSkinCullingBox(): Box3;
     /** @internal Sphere of `getSkinCullingBox`. Reused. */ getSkinCullingSphere(): Sphere;
@@ -89,7 +88,7 @@ InstancedMesh2.prototype.initSkeleton = function (this: InstancedMesh2, skeleton
   }
 
   this.bindMatrix.copy(bindMatrix);
-  this.updateBindMatrixInverse();
+  this.bindMatrixInverse.copy(bindMatrix).invert();
   this._skinBounds ??= new SkinBounds();
   this.computeSkinBoundingBox();
 };
@@ -184,10 +183,6 @@ InstancedMesh2.prototype.setSkinBoundingBox = function (this: InstancedMesh2, bo
 
   bounds.box.copy(box);
   bounds.fixed = true;
-};
-
-InstancedMesh2.prototype.updateBindMatrixInverse = function (this: InstancedMesh2) {
-  this.bindMatrixInverse.copy(this.bindMode === AttachedBindMode ? this.matrixWorld : this.bindMatrix).invert();
 };
 
 InstancedMesh2.prototype.getSkinCullingBox = function (this: InstancedMesh2) {

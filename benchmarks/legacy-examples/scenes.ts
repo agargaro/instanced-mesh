@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping, AmbientLight, AnimationClip, AnimationMixer, BoxGeometry, Color, DirectionalLight, Fog, FogExp2, HemisphereLight, IcosahedronGeometry, InstancedMesh, Matrix4, Mesh,
   MeshBasicMaterial, MeshLambertMaterial, MeshNormalMaterial, MeshPhongMaterial, MeshStandardMaterial, NearestFilter, NearestMipMapLinearFilter, OctahedronGeometry,
-  OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Raycaster, RepeatWrapping, Scene, SphereGeometry, SpotLight, TorusGeometry, TorusKnotGeometry,
+  OrthographicCamera, PCFShadowMap, PerspectiveCamera, PlaneGeometry, Quaternion, Raycaster, RepeatWrapping, Scene, SphereGeometry, SpotLight, TorusGeometry, TorusKnotGeometry,
   Vector2, Vector3
 } from 'three';
 import type { BufferGeometry, Euler, Intersection, Material, MeshLambertMaterialParameters, Object3D, SkinnedMesh, Texture, WebGLProgramParametersWithUniforms } from 'three';
@@ -683,7 +683,7 @@ const excludedBones: ReadonlySet<string> = new Set([
 
 const skeleton: ExampleDefinition = {
   name: 'skeleton', reference: false, port: 'full', antialias: true,
-  note: '5,000 soldiers (Soldier.glb), 4 meshoptimizer LODs, poses captured in onFrustumEnter at 5-60 updates/s by camera distance (full clip at level 0, clip without hands/feet with excluded bones beyond). Built with the constructor + initSkeleton on both sides (legacy example uses createInstancedMesh2From, missing in the new library); two mixers instead of the legacy binding swap; LOD distances in the mesh space on legacy (x 1/scale) and world space on new; the new library culls with computeSkinBoundingBoxFromClips bounds, legacy with bind-pose bounds',
+  note: '5,000 soldiers (Soldier.glb), 4 meshoptimizer LODs, poses captured in onFrustumEnter at 5-60 updates/s by camera distance (full clip at level 0, clip without hands/feet with excluded bones beyond). Built with the constructor + initSkeleton on both sides (legacy example uses createInstancedMesh2From, missing in the new library); two mixers instead of the legacy binding swap; legacy draws inside the scaled armature, new at the scene root with the armature rotation applied to the same instance offsets (detached bind semantics); LOD distances in the mesh space on legacy (x 1/scale) and world space on new; the new library culls with computeSkinBoundingBoxFromClips bounds, legacy with bind-pose bounds',
   create: async (context) => {
     const count = 5000;
     const gltf = await new GLTFLoader().loadAsync('https://threejs.org/examples/models/gltf/Soldier.glb');
@@ -707,20 +707,24 @@ const skeleton: ExampleDefinition = {
     const geometry = source.geometry;
     const material = source.material;
     const soldiers = createMesh(await createSimplifiedGeometry(geometry, { ratio: 0.1, error: 1, lockBorder: true }), material, { capacity: count });
-    soldiers.position.copy(source.position);
-    soldiers.quaternion.copy(source.quaternion);
-    soldiers.scale.copy(source.scale);
-    group.add(soldiers);
-    const levelScale = context.lib.legacy ? 1 / soldierScale : 1;
+    const legacy = context.lib.legacy;
+    const armature = new Quaternion().multiplyQuaternions(group.quaternion, source.quaternion);
+    if (legacy) {
+      soldiers.position.copy(source.position);
+      soldiers.quaternion.copy(source.quaternion);
+      soldiers.scale.copy(source.scale);
+      group.add(soldiers);
+    }
+    const levelScale = legacy ? 1 / soldierScale : 1;
+    const meshScale = legacy ? soldierScale : 1;
     soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.07, error: 1 }), material, 10 * levelScale);
     soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.05, error: 1 }), material, 30 * levelScale);
     soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.03, error: 1 }), material, 50 * levelScale);
     soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.02, error: 1, prune: true }), material, 70 * levelScale);
-    if (context.lib.legacy) {
+    if (legacy) {
       soldiers.initSkeleton(source.skeleton, true);
     } else {
       soldiers.initSkeleton(source.skeleton, true, source.bindMatrix);
-      soldiers.bindMode = source.bindMode;
     }
     const random = new Random(1);
     const positions = new Float32Array(count * 3);
@@ -728,7 +732,9 @@ const skeleton: ExampleDefinition = {
     const offsets = new Float32Array(count);
     const speeds = new Float32Array(count);
     soldiers.addInstances(count, (instance, id) => {
-      instance.position.set(random.range(-50, 50), random.range(-100, 100), 0).divideScalar(soldierScale);
+      instance.position.set(random.range(-50, 50), random.range(-100, 100), 0);
+      if (legacy) instance.position.divideScalar(soldierScale);
+      else instance.position.applyQuaternion(armature);
       instance.position.toArray(positions, id * 3);
       soldiers.setColorAt(id, `hsl(${random.range(0, 360)}, 50%, 75%)`);
       offsets[id] = random.range(0, 5);
@@ -739,9 +745,10 @@ const skeleton: ExampleDefinition = {
     const ground = new Mesh(new PlaneGeometry(200, 200), new MeshStandardMaterial({ color: 0x082000 }));
     ground.rotation.x = -Math.PI / 2;
     scene.add(new HemisphereLight(0x99ddff, 0x669933, 5), new DirectionalLight('white', 5), root, ground);
+    if (!legacy) scene.add(soldiers);
     scene.fog = new Fog(0x99ddff, 90, 100);
     scene.updateMatrixWorld(true);
-    if (!context.lib.legacy) soldiers.computeSkinBoundingBoxFromClips([clip], 30);
+    if (!legacy) soldiers.computeSkinBoundingBoxFromClips([clip], 30);
 
     const camera = new PerspectiveCamera(50, context.width / context.height, 0.1, 100);
     const cameraLocal = new Vector3();
@@ -767,7 +774,7 @@ const skeleton: ExampleDefinition = {
       const dx = positions[id * 3] - cameraLocal.x;
       const dy = positions[id * 3 + 1] - cameraLocal.y;
       const dz = positions[id * 3 + 2] - cameraLocal.z;
-      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz) * soldierScale;
+      const distance = Math.sqrt(dx * dx + dy * dy + dz * dz) * meshScale;
       const interval = 1 / Math.min(60, Math.max(5, 70 - distance));
       let time = times[id] + delta;
       if (time >= interval) {

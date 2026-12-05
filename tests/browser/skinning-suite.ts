@@ -11,7 +11,7 @@ function expectMatches(result: ComparisonResult, kind: SkinBackend): void {
 
 export function skinningSuite(kinds: SkinBackend[]): void {
   describe.each(kinds)('skinning on %s', (kind) => {
-    it.each(['attached', 'detached', 'moved', 'growth', 'callback', 'bindMatrices', 'override', 'groups', 'tangents', 'withoutNormals', 'lod'] as const)('draws poses like SkinnedMesh (%s)', async (variant) => {
+    it.each(['parent', 'detached', 'moved', 'growth', 'callback', 'bindMatrices', 'override', 'groups', 'tangents', 'withoutNormals', 'lod'] as const)('draws poses like SkinnedMesh (%s)', async (variant) => {
       expectMatches(await poseProbe(kind, variant), kind);
     });
 

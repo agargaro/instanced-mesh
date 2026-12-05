@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BatchedMesh, Bone, BoxGeometry, Color, DetachedBindMode, Euler, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Line, Matrix4, Mesh, MeshBasicMaterial,
+  AttachedBindMode, BatchedMesh, Bone, BoxGeometry, Color, DetachedBindMode, Euler, Float32BufferAttribute, InstancedBufferAttribute, InstancedMesh, Line, Matrix4, Mesh, MeshBasicMaterial,
   Quaternion, Skeleton, SkinnedMesh, Uint16BufferAttribute, Vector3
 } from 'three';
 import type { BufferGeometry, Material, Object3D } from 'three';
@@ -100,6 +100,10 @@ function skinnedGeometry(): BoxGeometry {
   result.setAttribute('skinIndex', new Uint16BufferAttribute(indices, 4));
   result.setAttribute('skinWeight', new Float32BufferAttribute(weights, 4));
   return result;
+}
+
+function expectMatrixClose(actual: Matrix4, expected: Matrix4): void {
+  for (let i = 0; i < 16; i++) expect(actual.elements[i]).toBeCloseTo(expected.elements[i], 6);
 }
 
 function skinnedSource(): { source: SkinnedMesh; skeleton: Skeleton } {
@@ -242,14 +246,20 @@ describe('createInstancedMesh2From', () => {
     source.morphTexture?.dispose();
   });
 
-  it('converts a SkinnedMesh into an empty template sharing its skeleton, with bind matrix and bind mode', () => {
+  it.each(['attached', 'detached'] as const)('converts a %s SkinnedMesh into an empty template sharing its skeleton, with its bind matrix', (mode) => {
     const { source, skeleton } = skinnedSource();
-    source.bindMode = DetachedBindMode;
+    const bindMatrix = new Matrix4().compose(new Vector3(0.5, 0, 0), new Quaternion().setFromEuler(new Euler(0, 0, 0.4)), new Vector3(1, 2, 1));
+    source.bind(skeleton, bindMatrix);
+    source.bindMode = mode === 'attached' ? AttachedBindMode : DetachedBindMode;
+    source.position.set(1, 2, 3);
+    source.rotation.set(0.1, 0.2, 0.3);
+    source.scale.set(2, 2, 2);
+    source.updateMatrixWorld(true);
     const skinIndex = source.geometry.getAttribute('skinIndex');
     const result = createInstancedMesh2From(source);
 
     expect(result.skeleton).toBe(skeleton);
-    expect(result.bindMode).toBe(DetachedBindMode);
+    expect('bindMode' in result).toBe(false);
     expect(result.bindMatrix.elements).toEqual(source.bindMatrix.elements);
     expect(result.bindMatrix).not.toBe(source.bindMatrix);
     expect(result.bindMatrixInverse.elements).toEqual(new Matrix4().copy(source.bindMatrix).invert().elements);
@@ -260,8 +270,16 @@ describe('createInstancedMesh2From', () => {
       expect(bone.matrixAutoUpdate).toBe(false);
       expect(bone.matrixWorldAutoUpdate).toBe(false);
     }
+
+    const placement = mode === 'attached' ? bindMatrix : source.matrix;
+    const composed = new Matrix4().compose(result.position, result.quaternion, result.scale);
+    for (const matrix of [composed, result.matrix, result.matrixWorld]) expectMatrixClose(matrix, placement);
+    result.updateMatrixWorld();
+    expectMatrixClose(result.matrixWorld, placement);
+    expect(result.bindMatrixInverse.elements).toEqual(new Matrix4().copy(bindMatrix).invert().elements);
+
     source.bindMatrix.identity();
-    expect(result.bindMatrix.elements).toEqual(new Matrix4().makeTranslation(0.5, 0, 0).elements);
+    expect(result.bindMatrix.elements).toEqual(bindMatrix.elements);
     skeleton.dispose();
   });
 

@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AnimationClip, AnimationMixer, AttachedBindMode, Bone, Box3, BoxGeometry, DataUtils, DetachedBindMode, FloatType, Group, HalfFloatType, LoopOnce, LoopPingPong,
+  AnimationClip, AnimationMixer, Bone, Box3, BoxGeometry, DataUtils, FloatType, Group, HalfFloatType, LoopOnce, LoopPingPong,
   LoopRepeat, Matrix4,
   BufferAttribute, MeshBasicMaterial, OrthographicCamera, Quaternion, QuaternionKeyframeTrack, Raycaster, Skeleton, SkinnedMesh, Vector3, VectorKeyframeTrack
 } from 'three';
-import type { AnimationActionLoopStyles, BindMode, BufferGeometry, Material } from 'three';
+import type { AnimationActionLoopStyles, BufferGeometry, Material } from 'three';
 import { InstancedMesh2, SkeletalAnimationBake, uninstallInstancedRenderer } from '../../src/index.js';
 import type { TemporaryEntity } from '../../src/index.js';
 import type { InstancedMesh2Params } from '../../src/index.js';
@@ -146,11 +146,11 @@ function referencePose(clip: AnimationClip, fps: number, clipTime: number, loop:
 }
 
 /** A skinned mesh with `count` instances and a bake of the bend (fps 4) and stretch (fps 10) clips, set with `crossFade`. */
-function baked(crossFade = false, count = 3, options: InstancedMesh2Params = {}): { mesh: InstancedMesh2; rig: Rig; library: SkeletalAnimationBake; geometry: BufferGeometry } {
+function baked(crossFade = false, count = 3, options: InstancedMesh2Params = {}, bindMatrix?: Matrix4): { mesh: InstancedMesh2; rig: Rig; library: SkeletalAnimationBake; geometry: BufferGeometry } {
   const rig = createRig();
   const geometry = skinnedGeometry();
   const mesh = create(geometry, options, count);
-  mesh.initSkeleton(rig.skeleton);
+  mesh.initSkeleton(rig.skeleton, true, bindMatrix);
   const library = bake(rig.skeleton);
   library.addClip(bendClip(), 4, rig.armature);
   library.addClip(stretchClip(), 10, rig.armature);
@@ -513,8 +513,6 @@ describe('baked playback', () => {
 
   it('places objects on baked bones with getBoneMatrixAt', () => {
     const { mesh } = baked(false, 1);
-    mesh.bindMode = DetachedBindMode;
-    mesh.updateMatrixWorld();
     mesh.playAnimationAt(0, 0, 0.75, 1, LoopOnce);
     const rig = createRig();
     const mixer = new AnimationMixer(rig.armature);
@@ -828,7 +826,8 @@ describe('baked bounds', () => {
     reads.mockClear();
     hull.setAnimationBake(library);
     expect(reads).not.toHaveBeenCalled();
-    hull.bindMatrix.makeTranslation(0, 1, 0);
+    hull.initSkeleton(new Skeleton(rig.skeleton.bones, rig.skeleton.boneInverses), true, new Matrix4().makeTranslation(0, 1, 0));
+    reads.mockClear();
     hull.setAnimationBake(other);
     expect(reads).toHaveBeenCalled();
     expectContains(hull.skinBoundingBox, skinnedVertices(geometry, other.getClipFrames(0).slice(48, 96), hull.bindMatrix));
@@ -1168,7 +1167,7 @@ describe('SkeletalAnimationBake offline data', () => {
 });
 
 describe('baked raycasting', () => {
-  it.each([[false, AttachedBindMode], [true, DetachedBindMode]] as Array<[boolean, BindMode]>)('hits instance spheres containing every baked pose (BVH=%s, %s)', (bvh, bindMode) => {
+  it.each([[false, 'identity'], [true, 'translated']])('hits instance spheres containing every baked pose under a transformed parent (BVH=%s, %s bind matrix)', (bvh, bind) => {
     const rig = createRig([0, 1, 2], true);
     const geometry = skinnedGeometry();
     const parent = new Group();
@@ -1177,9 +1176,8 @@ describe('baked raycasting', () => {
     parent.scale.set(1.5, 1.5, -1.5);
     const mesh = create(geometry, { capacity: 8 }, 3);
     parent.add(mesh);
-    mesh.bindMode = bindMode;
     parent.updateMatrixWorld(true);
-    mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeTranslation(0, 0.25, 0));
+    mesh.initSkeleton(rig.skeleton, true, bind === 'identity' ? undefined : new Matrix4().makeTranslation(0, 0.25, 0));
     const library = bake(rig.skeleton);
     library.addClip(bendClip(), 4, rig.armature);
     library.addClip(stretchClip(), 10, rig.armature);
@@ -1628,10 +1626,7 @@ describe('baked playback through entities and single bones', () => {
   });
 
   it('reconstructs single bones equal to the whole pose for every playback state', () => {
-    const { mesh, rig } = baked(true, 6);
-    mesh.bindMode = DetachedBindMode;
-    mesh.bindMatrix.makeRotationZ(0.3).setPosition(0.2, 0.1, 0);
-    mesh.updateMatrixWorld();
+    const { mesh, rig } = baked(true, 6, {}, new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0));
     mesh.animationTime = 1;
     mesh.playAnimationAt(0, 0, 0.3, 1, LoopRepeat);
     mesh.playAnimationAt(1, 0, 0.1, 1, LoopRepeat);

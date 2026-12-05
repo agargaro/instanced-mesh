@@ -82,7 +82,6 @@ export async function createSoldierCrowd(count: number, seed = 1): Promise<Soldi
   const gltf = await new GLTFLoader().loadAsync(soldierUrl);
   const root = gltf.scene;
   const group = root.children[0];
-  const soldierScale = group.scale.x;
   const source = group.children[0] as SkinnedMesh<BufferGeometry, MeshStandardMaterial>;
   group.children[1].visible = false;
   source.removeFromParent();
@@ -98,16 +97,11 @@ export async function createSoldierCrowd(count: number, seed = 1): Promise<Soldi
   const geometry = source.geometry;
   const material = source.material;
   const soldiers = new InstancedMesh2(await createSimplifiedGeometry(geometry, { ratio: 0.1, error: 1, lockBorder: true }), material, { capacity: count });
-  soldiers.position.copy(source.position);
-  soldiers.quaternion.copy(source.quaternion);
-  soldiers.scale.copy(source.scale);
-  group.add(soldiers);
   soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.07, error: 1 }), material, 10);
   soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.05, error: 1 }), material, 30);
   soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.03, error: 1 }), material, 50);
   soldiers.addLOD(await createSimplifiedGeometry(geometry, { ratio: 0.02, error: 1, prune: true }), material, 70);
   soldiers.initSkeleton(source.skeleton, true, source.bindMatrix);
-  soldiers.bindMode = source.bindMode;
 
   const random = new Random(seed);
   const times = new Float32Array(count);
@@ -115,7 +109,7 @@ export async function createSoldierCrowd(count: number, seed = 1): Promise<Soldi
   const speeds = new Float32Array(count);
   const tint = new Color();
   soldiers.addInstances(count, (instance, id) => {
-    instance.position.set(random.range(-50, 50), random.range(-100, 100), 0).divideScalar(soldierScale);
+    instance.position.set(random.range(-50, 50), 0, -random.range(-100, 100));
     soldiers.setColorAt(id, tint.copy(tints[Math.floor(random.next() * tints.length)]).multiplyScalar(random.range(0.85, 1.1)));
     offsets[id] = random.range(0, 5);
     speeds[id] = random.range(1, 1.5);
@@ -124,7 +118,7 @@ export async function createSoldierCrowd(count: number, seed = 1): Promise<Soldi
   const scene = new Scene();
   const ground = new Mesh(createGroundGeometry(), new MeshStandardMaterial({ vertexColors: true, roughness: 1 }));
   ground.rotation.x = -Math.PI / 2;
-  scene.add(root, ground);
+  scene.add(root, soldiers, ground);
   addLights(scene, OUTDOOR);
   scene.fog = new Fog(OUTDOOR.horizon, 40, 88);
   scene.updateMatrixWorld(true);
@@ -156,7 +150,7 @@ export async function createSoldierCrowd(count: number, seed = 1): Promise<Soldi
 
   soldiers.onFrustumEnter = (id, _camera, _cameraLOD, level = 0) => {
     if (!settings.animate) return true;
-    const distance = soldiers.getPositionAt(id, position).distanceTo(cameraLocal) * soldierScale;
+    const distance = soldiers.getPositionAt(id, position).distanceTo(cameraLocal);
     const interval = 1 / Math.min(settings.maxFps, Math.max(settings.minFps, 70 - distance));
     let time = times[id] + delta;
     if (time >= interval) {

@@ -165,7 +165,6 @@ function copySkin(mesh: InstancedMesh2, source: InstancedMesh2): void {
   mesh._skeletalBake = source._skeletalBake;
   mesh._morphBake = source._morphBake;
   mesh._bakedBoundsFrames = source._bakedBoundsFrames;
-  mesh.bindMode = source.bindMode;
   if (source._bindMatrices !== null) {
     mesh.bindMatrix.copy(source.bindMatrix);
     mesh.bindMatrixInverse.copy(source.bindMatrixInverse);
