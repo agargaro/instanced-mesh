@@ -122,7 +122,7 @@ InstancedMesh2.prototype.frustumCullingLOD = function (this: InstancedMesh2, inf
       }
 
       const center = getGeometryBoundingSphere(this.geometry).center;
-      const start = this.useDistanceForLOD && !list.hasHysteresis && this.autoUpdateBVH && bvh.boundsContain(center.x, center.y, center.z)
+      const start = this.useDistanceForLOD && !list.hasHysteresis && bvh.boundsContain(center.x, center.y, center.z)
         ? cullBVHLOD(this, availability, list, camera, cameraLOD, bvh)
         : -1;
       if (start >= 0) {

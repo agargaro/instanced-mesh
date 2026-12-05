@@ -74,7 +74,7 @@ Differences from legacy:
 - `removeInstances`: deletes the leaf. `clearInstances`: clears the tree.
 - `resizeCapacity`: `nodes.length = capacity` (growth adds holes; shrinking cannot drop leaves because capacity never goes below the used range).
 - Matrix commits with `autoUpdateBVH === true` call `move(id)`: `setMatrixAt`, `InstancedEntity.updateMatrix`, `InstancedEntity.updateMatrixPosition` (and therefore `updateInstances`/`updateInstancesPosition`). The check is `mesh._bvh !== null && mesh.autoUpdateBVH`, one branch per commit.
-- With `autoUpdateBVH === false` moved leaves go stale; re-enabling it fixes only IDs committed afterwards; `computeBVH()` rebuilds everything. Selection and raycasting through a stale BVH can miss moved instances.
+- With `autoUpdateBVH === false` the user keeps every leaf around its instance by calling `bvh.move(id)` when needed; re-enabling it fixes only IDs committed afterwards; `computeBVH()` rebuilds everything. A change that keeps the instance inside its leaf box needs no `move`: a rotation that moves no point farther than the margin stays inside the fat box, which culling tests with `accurateCulling: false` (with `true` it tests the box without the margin) and LOD level proofs always use. Selection, proven LOD levels and raycasting through a stale BVH can miss or misplace moved instances.
 - Assigning a different geometry while a BVH exists disposes it (`bvh = null`, linear selection and raycasting) until `computeBVH()` is called again. In-place geometry or bounds changes require `computeBVH()`. Updating the existing leaves for the new geometry instead of disposing is a later evaluation.
 
 ### Selection
