@@ -12,7 +12,7 @@ function expectMatches(result: ComparisonResult, kind: SkinBackend): void {
 
 export function bakedAnimationSuite(kinds: SkinBackend[]): void {
   describe.each(kinds)('baked animation on %s', (kind) => {
-    it.each(['frames', 'interpolated', 'detached', 'mixed', 'crossfade', 'growth', 'lod', 'shared', 'clips', 'blend', 'disposed', 'half'] as const)('draws baked poses like SkinnedMesh (%s)', async (variant) => {
+    it.each(['frames', 'interpolated', 'detached', 'mixed', 'crossfade', 'nested', 'levels', 'growth', 'lod', 'shared', 'clips', 'blend', 'disposed', 'half'] as const)('draws baked poses like SkinnedMesh (%s)', async (variant) => {
       expectMatches(await bakedProbe(kind, variant), kind);
     });
 

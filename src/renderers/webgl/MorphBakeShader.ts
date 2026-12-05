@@ -1,5 +1,6 @@
 import type { WebGLProgramParametersWithUniforms } from 'three';
 import { bakeTextureShift, bakeTextureWidth } from '../../core/BakeTexture.js';
+import { nestedRecordSize } from '../../utils/animationRecords.js';
 import type { MorphBakeUniforms, MorphUniforms } from './DrawScope.js';
 import { drawIdAttributeName } from './GLDrawIndices.js';
 import { itemTexelGLSL } from './ItemTexel.js';
@@ -21,6 +22,7 @@ interface BakedChunk {
   readonly shape: string;
 }
 
+const nestedRecordTexels = nestedRecordSize / 4;
 const morphInstance = '#include <morphinstance_vertex>';
 const positionChunk: BakedChunk = {
   include: '#include <morphtarget_vertex>',
@@ -82,6 +84,16 @@ const fadeRows = `
     float fade = clamp( constants.x * fadeRow.x + fadeRow.y, 0.0, 1.0 );
     ${currentRow.replace('ROW_WEIGHT', 'fade')}
     if ( fade < 1.0 ) ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel + ivec2( 1, 0 ), 0 ), constants.x, constants.y, 1.0 - fade );`;
+/** The faded-out row weighted by the inner fade, and the oldest row only while the inner fade runs. */
+const nestedFadeRows = `
+    vec4 fadeRow = texelFetch( ${morphRecordsUniformName}, texel + ivec2( 2, 0 ), 0 );
+    float fade = clamp( constants.x * fadeRow.x + fadeRow.y, 0.0, 1.0 );
+    ${currentRow.replace('ROW_WEIGHT', 'fade')}
+    if ( fade < 1.0 ) {
+      float inner = clamp( constants.x * fadeRow.z + fadeRow.w, 0.0, 1.0 );
+      ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel + ivec2( 1, 0 ), 0 ), constants.x, constants.y, ( 1.0 - fade ) * inner );
+      if ( inner < 1.0 ) ezim2MorphRow( texelFetch( ${morphRecordsUniformName}, texel + ivec2( 3, 0 ), 0 ), constants.x, constants.y, ( 1.0 - fade ) * ( 1.0 - inner ) );
+    }`;
 
 const rowTemplate = `void ezim2MorphRow( vec4 row, float clock, float frameTexels, float rowWeight ) {
   bool baked;
@@ -186,7 +198,8 @@ function rowDeclaration(bake: MorphBakeUniforms): string {
 function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms): string {
   const singleRow = `
     ${currentRow.replace('ROW_WEIGHT', '1.0')}`;
-  const rows = bake.recordTexels === 1 ? singleRow : fadeRows;
+  const fadedRows = bake.recordTexels === nestedRecordTexels ? nestedFadeRows : fadeRows;
+  const rows = bake.recordTexels === 1 ? singleRow : fadedRows;
 
   return `#ifdef USE_MORPHTARGETS${resetMain}
   {${recordsMain.replace('$RECORD_TEXEL', itemTexelGLSL('texel', morphRecordsUniformName, `int( ${drawIdAttributeName} )`, bake.recordTexels))}${rows}

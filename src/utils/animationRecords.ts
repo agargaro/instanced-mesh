@@ -1,9 +1,23 @@
 /** Values of one playback row: code (`4 · firstFrame + loop`, `-1` when not baked), last frame, rate and phase. */
 export const playbackRowSize = 4;
+/** Offsets in a record of the faded-out row, the fade row and, with nested fades, the oldest faded-out row. */
+export const previousRowOffset = playbackRowSize;
+export const fadeRowOffset = 2 * playbackRowSize;
+export const oldestRowOffset = 3 * playbackRowSize;
+/** Record size per crossfade level: one playback row, plus a faded-out row and a fade row, plus the oldest faded-out row. */
+export const crossFadeRecordSizes = [playbackRowSize, 3 * playbackRowSize, 4 * playbackRowSize];
+export const nestedRecordSize = 4 * playbackRowSize;
 /** Loop codes of playback rows. */
 export const loopOnceCode = 0;
 export const loopRepeatCode = 1;
 export const loopPingPongCode = 2;
+
+/** Crossfade level of records of `itemSize` values. */
+export function getCrossFadeLevel(itemSize: number): 0 | 1 | 2 {
+  if (itemSize === playbackRowSize) return 0;
+
+  return itemSize === nestedRecordSize ? 2 : 1;
+}
 
 export function getRowLoop(code: number): number {
   return code % 4;
@@ -21,12 +35,15 @@ export function writeStoppedRow(out: Float32Array, offset: number): void {
   out[offset + 3] = 0;
 }
 
-/** Writes a fade row whose weight is `clock · weightRate + weightPhase`; rate 0 and phase 1 mean no fade. */
+/**
+ * Writes a fade row whose weight of the current row is `clock · weightRate + weightPhase`, without nested fade; rate 0 and phase
+ * 1 mean no fade.
+ */
 export function writeFadeRow(out: Float32Array, offset: number, weightRate: number, weightPhase: number): void {
   out[offset] = weightRate;
   out[offset + 1] = weightPhase;
   out[offset + 2] = 0;
-  out[offset + 3] = 0;
+  out[offset + 3] = 1;
 }
 
 /** Writes the record of an instance that plays nothing, with no fade when the record has crossfade rows. */
@@ -35,8 +52,11 @@ export function writeStoppedRecord(out: Float32Array, offset: number, itemSize: 
 
   if (itemSize === playbackRowSize) return;
 
-  writeStoppedRow(out, offset + playbackRowSize);
-  writeFadeRow(out, offset + 2 * playbackRowSize, 0, 1);
+  writeStoppedRow(out, offset + previousRowOffset);
+  writeFadeRow(out, offset + fadeRowOffset, 0, 1);
+  if (itemSize === nestedRecordSize) {
+    writeStoppedRow(out, offset + oldestRowOffset);
+  }
 }
 
 export function writeStoppedRecords(out: Float32Array, start: number, end: number, itemSize: number): void {
@@ -70,8 +90,14 @@ export function reduceFramePosition(position: number, loop: number, last: number
   return position - period * Math.floor(position / period);
 }
 
+/** Weight of the current row against the faded-out rows. */
 export function getFadeWeight(record: Float32Array, fadeOffset: number, clock: number): number {
   return Math.min(Math.max(clock * record[fadeOffset] + record[fadeOffset + 1], 0), 1);
+}
+
+/** Weight of the faded-out row against the oldest one, with nested fades. */
+export function getInnerFadeWeight(record: Float32Array, fadeOffset: number, clock: number): number {
+  return Math.min(Math.max(clock * record[fadeOffset + 2] + record[fadeOffset + 3], 0), 1);
 }
 
 /** Frame position of a playing row at `clock` after its loop style, between 0 and its last frame. */

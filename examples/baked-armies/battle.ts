@@ -847,7 +847,7 @@ function createArmyMesh(asset: MonsterAsset, levels: ArmyLevels, skin: number, b
   }
   mesh.initSkeleton(asset.skeleton, true, asset.bindMatrix);
   mesh.bindMode = asset.bindMode;
-  mesh.setAnimationBake(asset.bake, true);
+  mesh.setAnimationBake(asset.bake, 2);
   return mesh;
 }
 

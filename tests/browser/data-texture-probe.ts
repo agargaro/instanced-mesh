@@ -76,7 +76,7 @@ export async function dataTextureProbe(backend: 'webgpu' | 'fallback'): Promise<
     skinnedMesh.setMorphAt(0, source);
     skinnedMesh.initSkeleton(rig.skeleton);
     skinnedMesh.setBonesAt(0);
-    skinnedMesh.setAnimationBake(skeletalBake, true);
+    skinnedMesh.setAnimationBake(skeletalBake, 1);
     skinnedMesh.playAnimationAt(1, 0, 0.5, 1, LoopRepeat);
 
     const morphedMesh = new InstancedMesh2(morphed, material, { capacity: 2 });

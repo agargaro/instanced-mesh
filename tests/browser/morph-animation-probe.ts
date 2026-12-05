@@ -187,6 +187,54 @@ function clipTime(play: Play, elapsed: number): number {
   return 1 - Math.abs(phase - 1);
 }
 
+/**
+ * Crossfade level 2 on instances `ids`, from clock 1: 0 fades WAVE → SWELL and, at 1.25, back to WAVE (two clips, three rows);
+ * 1 fades from `captured` weights to SWELL and, at 1.25, back to them; 2 interrupts twice, at 1.125 and at 1.25, when both fades
+ * run (the inner weight is 0.5, so SWELL, the previous clip, stays).
+ */
+function nestedPlays(mesh: InstancedMesh2, ids: readonly number[], captured: readonly number[]): void {
+  if (ids.includes(1)) mesh.setMorphAt(1, source(captured));
+  mesh.animationTime = 1;
+  const at = (id: number, play: () => void): void => {
+    if (ids.includes(id)) play();
+  };
+  at(0, () => {
+    mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+    mesh.playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
+  });
+  at(1, () => {
+    mesh.playAnimationAt(1, 1, 0.5, 1, LoopOnce, 0.5);
+  });
+  at(2, () => {
+    mesh.playAnimationAt(2, 0, 0, 1, LoopRepeat);
+    mesh.playAnimationAt(2, 1, 0, 1, LoopOnce, 0.5);
+  });
+  mesh.animationTime = 1.125;
+  at(2, () => {
+    mesh.playAnimationAt(2, 0, 0.25, 1, LoopOnce, 0.5);
+  });
+  mesh.animationTime = 1.25;
+  at(0, () => {
+    mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce, 0.5);
+  });
+  at(1, () => {
+    mesh.stopAnimationAt(1, 0.5);
+  });
+  at(2, () => {
+    mesh.playAnimationAt(2, 1, 0.75, 1, LoopOnce, 0.5);
+  });
+}
+
+/** Weights of instance `id` of `nestedPlays` at `time`: `current · wo + (1 - wo) · (previous · wi + oldest · (1 - wi))`. */
+function nestedWeights(id: number, time: number, geometry: BufferGeometry, captured: readonly number[], nearest = false): number[] {
+  const ramp = (start: number): number => Math.min(Math.max((time - start) / 0.5, 0), 1);
+  const weights = (clip: AnimationClip, at: number): number[] => (nearest ? nearestWeights : bakedWeights)(clip, Math.min(at, clip.duration), geometry);
+  const kept = captured.slice();
+  if (id === 0) return lerp(lerp(weights(WAVE, time - 1), weights(SWELL, 0.25 + time - 1), ramp(1)), weights(WAVE, 0.5 + time - 1.25), ramp(1.25));
+  if (id === 1) return lerp(lerp(kept, weights(SWELL, 0.5 + time - 1), ramp(1)), kept, ramp(1.25));
+  return lerp(lerp(weights(SWELL, time - 1), weights(WAVE, 0.25 + time - 1.125), ramp(1.125)), weights(SWELL, 0.75 + time - 1.25), ramp(1.25));
+}
+
 export interface MorphAnimationResult extends ComparisonResult {
   /** Uploads of the playback records after the first frame ('clock'). */
   recordUploads: number;
@@ -194,8 +242,8 @@ export interface MorphAnimationResult extends ComparisonResult {
   untouched: boolean;
 }
 
-export type MorphAnimationVariant = 'frames' | 'interpolated' | 'absolute' | 'nearest' | 'half' | 'mixed' | 'stopped' | 'crossfade' | 'blend' | 'clock' | 'growth'
-  | 'lod' | 'shared' | 'clips' | 'disposed' | 'retargeted' | 'callback' | 'bounds' | 'scene' | 'skinned';
+export type MorphAnimationVariant = 'frames' | 'interpolated' | 'absolute' | 'nearest' | 'half' | 'mixed' | 'stopped' | 'crossfade' | 'nested' | 'nested-absolute'
+  | 'blend' | 'clock' | 'growth' | 'lod' | 'shared' | 'clips' | 'disposed' | 'retargeted' | 'callback' | 'bounds' | 'scene' | 'skinned';
 
 /**
  * Baked morph instances compared with ordinary meshes whose influences come from an independent mixer.
@@ -204,7 +252,8 @@ export type MorphAnimationVariant = 'frames' | 'interpolated' | 'absolute' | 'ne
  * 'nearest': `interpolateFrames = false` halfway between frames shows the nearest frame. 'half': a half-float bake (dyadic
  * values are exact halves) at frames and halfway. 'mixed': baked, captured and zero weights in one draw. 'stopped': without
  * weight storage, a stopped instance shows the base geometry. 'crossfade': a fade between clips, a fade to captured weights and a
- * plain play, halfway and after. 'blend': held blends, then a weight change. 'clock': advancing `animationTime` only moves the
+ * plain play, halfway and after. 'nested', 'nested-absolute': crossfade level 2 (`nestedPlays`, captured weights as one row) with
+ * relative and absolute targets, between frames, then with nearest frames. 'blend': held blends, then a weight change. 'clock': advancing `animationTime` only moves the
  * shapes and uploads no record. 'growth': records kept across texture rows and storage chunks, new play on a new ID. 'lod':
  * distance levels with their own geometry, one more target and another width. 'shared': three meshes, two sharing bake and
  * geometry, one with another geometry. 'clips': a clip added after the first draw. 'disposed': a disposed bake drawn again.
@@ -231,7 +280,7 @@ export async function morphAnimationProbe(kind: MorphAnimationBackend, variant: 
         result.coverage.push(covered(pixels));
       };
       const material = resources.add(new MeshBasicMaterial({ color: 0xffffff }));
-      const geometry = strip(resources, { relative: variant !== 'absolute' });
+      const geometry = strip(resources, { relative: variant !== 'absolute' && variant !== 'nested-absolute' });
       const bake = createBake(resources, geometry, CLIPS, variant === 'half' ? 'half' : 'full');
 
       if (variant === 'shared') {
@@ -358,8 +407,8 @@ export async function morphAnimationProbe(kind: MorphAnimationBackend, variant: 
       const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: grown ? 1 : 3 }));
       parent.add(mesh);
       mesh.addInstances(grown ? 1 : 3, (instance, id) => instance.position.set(X[id], 0, 0));
-      const crossFade = variant === 'crossfade' || variant === 'blend';
-      mesh.setAnimationBake(bake, crossFade);
+      const nested = variant === 'nested' || variant === 'nested-absolute';
+      mesh.setAnimationBake(bake, nested ? 2 : variant === 'crossfade' || variant === 'blend' ? 1 : 0);
       parent.updateMatrixWorld(true);
       const scene = sceneOf(parent);
       const references = (...weights: number[][]): Scene => sceneOf(...weights.map((value, id) => reference(mesh, id, value)));
@@ -449,6 +498,16 @@ export async function morphAnimationProbe(kind: MorphAnimationBackend, variant: 
         return result;
       }
 
+      if (nested) {
+        nestedPlays(mesh, [0, 1, 2], CAPTURED);
+        mesh.animationTime = 1.375;
+        await compare(scene, references(...[0, 1, 2].map((id) => nestedWeights(id, 1.375, geometry, CAPTURED))));
+        mesh.interpolateFrames = false;
+        mesh.animationTime = 1.4375;
+        await compare(scene, references(...[0, 1, 2].map((id) => nestedWeights(id, 1.4375, geometry, CAPTURED, true))));
+        return result;
+      }
+
       if (variant === 'nearest') mesh.interpolateFrames = false;
       mesh.animationTime = 2;
       for (let id = 0; id < 3; id++) mesh.playAnimationAt(id, PLAYS[id].clip, PLAYS[id].time, PLAYS[id].speed, PLAYS[id].loop);
@@ -480,13 +539,13 @@ export async function morphAnimationProbe(kind: MorphAnimationBackend, variant: 
  * through different float32 chains. With `captured`, a third instance shows captured weights in the same draw, so the mesh stores
  * weights while the others play; `relative` selects relative or absolute targets.
  */
-export async function morphAnimationNormalsProbe(kind: MorphAnimationBackend, captured = false, relative = true): Promise<ComparisonResult> {
+export async function morphAnimationNormalsProbe(kind: MorphAnimationBackend, captured = false, relative = true, nested = false): Promise<ComparisonResult> {
   return withHarness(kind, false, async (harness) => {
     const resources = new MorphResources();
     try {
       const geometry = strip(resources, { relative, width: 0.5, normals: true });
       const material = resources.add(new MeshLambertMaterial({ color: 0xffffff }));
-      const positions = captured ? X : [-0.75, 0.75];
+      const positions = captured || nested ? X : [-0.75, 0.75];
       const angles = [0.5, -0.4, 0.3];
       const weights = relative ? CAPTURED : [0.25, 0.5];
       const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: positions.length }));
@@ -494,7 +553,20 @@ export async function morphAnimationNormalsProbe(kind: MorphAnimationBackend, ca
         instance.position.x = positions[id];
         instance.quaternion.setFromAxisAngle(new Vector3(0, 1, 0), angles[id]);
       });
-      mesh.setAnimationBake(createBake(resources, geometry, CLIPS));
+      mesh.setAnimationBake(createBake(resources, geometry, CLIPS), nested ? 2 : 0);
+      if (nested) {
+        nestedPlays(mesh, [0, 1, 2], weights);
+        mesh.animationTime = 1.375;
+        const camera = camera2D();
+        const lit = (): DirectionalLight => {
+          const sourceLight = resources.add(new DirectionalLight(0xffffff, 2));
+          sourceLight.position.set(0.3, 1, 1);
+          return sourceLight;
+        };
+        const actual = await harness.render(sceneOf(mesh, lit()), camera);
+        const expected = await harness.render(sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedWeights(id, 1.375, geometry, weights))), lit()), camera);
+        return { backend: harness.backend, mismatches: [mismatches(actual, expected, 2)], coverage: [covered(expected)] };
+      }
       mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
       mesh.playAnimationAt(1, 1, 0.375, 1, LoopOnce);
       if (captured) mesh.setMorphAt(2, source(weights));
@@ -520,7 +592,7 @@ export async function morphAnimationNormalsProbe(kind: MorphAnimationBackend, ca
  * With `phong`, a `MeshPhongMaterial` under an ambient light, whose classic vertex shader applies color targets before
  * `morphinstance_vertex`.
  */
-export async function morphAnimationColorsProbe(kind: MorphAnimationBackend, relative: boolean, phong = false): Promise<ComparisonResult> {
+export async function morphAnimationColorsProbe(kind: MorphAnimationBackend, relative: boolean, phong = false, nested = false): Promise<ComparisonResult> {
   return withHarness(kind, false, async (harness) => {
     const resources = new MorphResources();
     try {
@@ -529,7 +601,16 @@ export async function morphAnimationColorsProbe(kind: MorphAnimationBackend, rel
       const lights = (): AmbientLight[] => phong ? [new AmbientLight(0xffffff, 3)] : [];
       const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: 3 }));
       mesh.addInstances(3, (instance, id) => instance.position.x = X[id]);
-      mesh.setAnimationBake(createBake(resources, geometry, CLIPS));
+      mesh.setAnimationBake(createBake(resources, geometry, CLIPS), nested ? 2 : 0);
+      if (nested) {
+        const weights = relative ? CAPTURED : [0.25, 0.5];
+        nestedPlays(mesh, [0, 1, 2], weights);
+        mesh.animationTime = 1.375;
+        const camera = camera2D();
+        const actual = await harness.render(sceneOf(mesh, ...lights()), camera);
+        const expected = await harness.render(sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedWeights(id, 1.375, geometry, weights))), ...lights()), camera);
+        return { backend: harness.backend, mismatches: [mismatches(actual, expected, 1)], coverage: [covered(expected)] };
+      }
       mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce);
       mesh.playAnimationAt(1, 1, 0.375, 1, LoopOnce);
       mesh.setMorphAt(2, source(relative ? CAPTURED : [0.25, 0.5]));
@@ -803,7 +884,7 @@ export async function morphAnimationFeaturesProbe(kind: Exclude<MorphAnimationBa
     bone.rotation.z = 0.3;
     bone.updateMatrixWorld(true);
     mesh.setBonesAt(1);
-    mesh.setAnimationBake(createBake(resources, geometry, CLIPS), true);
+    mesh.setAnimationBake(createBake(resources, geometry, CLIPS), 1);
     mesh.playAnimationAt(1, 0, 0.5, 1, LoopRepeat);
     mesh.playAnimationAt(2, 0, 0, 1, LoopRepeat);
     mesh.playAnimationAt(2, 1, 0, 1, LoopRepeat, 0.5);

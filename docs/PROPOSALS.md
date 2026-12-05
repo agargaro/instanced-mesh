@@ -101,14 +101,6 @@ Every level skins its vertices the same way. Each of the four influences reads t
 - Not proposed: hardware linear filtering between frames, which needs filterable float32 textures (optional on WebGPU, often missing on mobile; half floats lose translation precision). Also not proposed: switching a mesh to the variant without fade while no instance fades, which adds a pipeline per material and helps only when fades are rare.
 - Needs GPU-time measurements before agreeing on it: `benchmarks/baked-crowd.ts` and the armies example, with crossfade on and off and with far levels limited to 1–2 influences, on desktop and on a phone.
 
-## 18. Fade from the dominant pose
-
-An interrupted fade drops the pose being faded out ([baked animation](features/baked-animation.md#playback-record)): `startFade` always moves the current row into the previous one. If the shown pose is `(1 - w)·P + w·C` and a new fade starts from `C`, the pose jumps by `(1 - w)·|P - C|`: 90% of the difference when a hit interrupts a fade that just started (`w ≈ 0.1`). The armies example changes about 2,900 clips per second with 0.25 s fades, so interruptions are frequent.
-
-- Proposal: start the new fade from the row with the larger weight: `C` when `w ≥ 0.5`, otherwise keep `P` in the previous row. The jump is at most `0.5·|P - C|`. CPU only (`startFade`); record layout and shaders unchanged.
-- Contract change: "a fade interrupted mid-way drops its previous pose" becomes "keeps the dominant pose"; the existing test changes.
-- Not proposed: exact continuity, which needs a third row (two fading poses) and more fetches per vertex while fading.
-
 ## 19. Baked clock rebase
 
 The baked clock is a float32 on the GPU: the frame position loses precision as `animationTime` grows (about 1/128 s at 2¹⁶ s, 18 h). Today the application restarts the clock and replays every instance.

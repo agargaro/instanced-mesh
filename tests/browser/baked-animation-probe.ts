@@ -130,7 +130,44 @@ export interface BakedResult extends ComparisonResult {
   recordUploads: number;
 }
 
-export type BakedVariant = 'frames' | 'interpolated' | 'detached' | 'mixed' | 'crossfade' | 'clock' | 'growth' | 'lod' | 'shared' | 'clips' | 'blend' | 'disposed' | 'half';
+export type BakedVariant = 'frames' | 'interpolated' | 'detached' | 'mixed' | 'crossfade' | 'nested' | 'levels' | 'clock' | 'growth' | 'lod' | 'shared' | 'clips' | 'blend' | 'disposed' | 'half';
+
+/** Baked pose of `clip` at clip time `time` (loop already applied), interpolated or of the nearest frame (ties round up, as the shaders). */
+function framePose(clip: AnimationClip, time: number, nearest: boolean): Float32Array {
+  if (!nearest) return bakedPose(clip, time);
+  return clipPose(clip, Math.min(Math.floor(time * FPS + 0.5), Math.round(clip.duration * FPS)) / FPS);
+}
+
+/**
+ * Crossfade level 2 on three instances, from clock 1: 0 fades WAVE → REACH and, at 1.25, back to WAVE (two clips, three rows);
+ * 1 fades from the bind pose to REACH and, at 1.25, back to the bind pose; 2 interrupts twice, at 1.125 and at 1.25, when both
+ * fades run (the inner weight is 0.5, so REACH, the previous clip, stays).
+ */
+function nestedPlays(mesh: InstancedMesh2): void {
+  mesh.animationTime = 1;
+  mesh.playAnimationAt(0, 0, 0, 1, LoopRepeat);
+  mesh.playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
+  mesh.playAnimationAt(1, 1, 0.5, 1, LoopOnce, 0.5);
+  mesh.playAnimationAt(2, 0, 0, 1, LoopRepeat);
+  mesh.playAnimationAt(2, 1, 0, 1, LoopOnce, 0.5);
+  mesh.animationTime = 1.125;
+  mesh.playAnimationAt(2, 0, 0.25, 1, LoopOnce, 0.5);
+  mesh.animationTime = 1.25;
+  mesh.playAnimationAt(0, 0, 0.5, 1, LoopOnce, 0.5);
+  mesh.stopAnimationAt(1, 0.5);
+  mesh.playAnimationAt(2, 1, 0.75, 1, LoopOnce, 0.5);
+}
+
+/** Pose of instance `id` of `nestedPlays` at `time`: `current · wo + (1 - wo) · (previous · wi + oldest · (1 - wi))`. */
+function nestedReference(id: number, time: number, nearest: boolean): Float32Array {
+  const ramp = (start: number): number => Math.min(Math.max((time - start) / 0.5, 0), 1);
+  const pose = (clip: AnimationClip, at: number): Float32Array => framePose(clip, Math.min(at, clip.duration), nearest);
+  if (id === 0) {
+    return lerpPoses(lerpPoses(pose(WAVE, time - 1), pose(REACH, 0.25 + time - 1), ramp(1)), pose(WAVE, 0.5 + time - 1.25), ramp(1.25));
+  }
+  if (id === 1) return lerpPoses(lerpPoses(identityPose(), pose(REACH, 0.5 + time - 1), ramp(1)), identityPose(), ramp(1.25));
+  return lerpPoses(lerpPoses(pose(REACH, time - 1), pose(WAVE, 0.25 + time - 1.125), ramp(1.125)), pose(REACH, 0.75 + time - 1.25), ramp(1.25));
+}
 
 interface RecordState { _animationBuffer: { uploadedVersion: number } | null }
 
@@ -139,7 +176,8 @@ interface RecordState { _animationBuffer: { uploadedVersion: number } | null }
  * 'frames': transformed parent, three plays (repeat, ping-pong backwards, once at double speed) at exact frames, at two clock
  * values. 'interpolated': clock values halfway between frames, across the repeat wrap. 'detached': detached mode with a bind
  * matrix. 'mixed': baked, captured and bind-pose instances in one draw. 'crossfade': a fade between clips, a fade to the bind pose
- * and a plain play, halfway. 'clock': advancing `animationTime` only moves the poses and uploads no record. 'growth': records kept
+ * and a plain play, halfway. 'nested': crossfade level 2 (`nestedPlays`) between frames, then with nearest frames. 'levels': levels
+ * 0, 1 and 2 in one scene, the level 2 records grown across texture rows and storage chunks. 'clock': advancing `animationTime` only moves the poses and uploads no record. 'growth': records kept
  * across texture rows and storage chunks, new play on a new ID. 'lod': baked distance levels. 'shared': two meshes with
  * different geometries sharing one bake. 'clips': a clip added to the bake after the first draw replaces its texture, and its
  * frames reach the bounds. 'blend': held blends between clips and from the bind pose, then a weight change. 'disposed': a
@@ -186,6 +224,35 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
         return result;
       }
 
+      if (variant === 'levels') {
+        const meshes = ([0, 1, 2] as const).map((level) => {
+          const count = level === 2 ? 3 : 1;
+          const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: count }));
+          mesh.addInstances(count, (instance, id) => instance.position.x = id === 0 ? level - 1.5 : 20);
+          mesh.initSkeleton(rig.skeleton);
+          mesh.setAnimationBake(bake, level);
+          return mesh;
+        });
+        meshes[0].playAnimationAt(0, 1, 0.5, 1, LoopOnce);
+        meshes[1].animationTime = 1;
+        meshes[1].playAnimationAt(0, 0, 0.25, 1, LoopOnce);
+        meshes[1].playAnimationAt(0, 1, 0.25, 1, LoopOnce, 0.5);
+        meshes[1].animationTime = 1.25;
+        nestedPlays(meshes[2]);
+        meshes[2].resizeCapacity(130);
+        meshes[2].addInstances(127, (instance, id) => instance.position.x = id === 129 ? 1.5 : 20);
+        meshes[2].playAnimationAt(129, 0, 0.25, 1, LoopRepeat);
+        meshes[2].animationTime = 1.375;
+        const expected = sceneOf(
+          reference(meshes[0], 0, clipPose(REACH, 0.5)),
+          reference(meshes[1], 0, lerpPoses(clipPose(WAVE, 0.5), clipPose(REACH, 0.5), 0.5)),
+          reference(meshes[2], 0, nestedReference(0, 1.375, false)),
+          reference(meshes[2], 129, bakedPose(WAVE, 0.375))
+        );
+        await compare(sceneOf(...meshes), expected);
+        return result;
+      }
+
       if (lod) {
         const red = resources.add(new MeshBasicMaterial({ color: 0xff0000 }));
         const green = resources.add(new MeshBasicMaterial({ color: 0x00ff00 }));
@@ -219,7 +286,7 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
       const detached = variant === 'detached';
       mesh.initSkeleton(rig.skeleton, true, detached ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined);
       if (detached) mesh.bindMode = DetachedBindMode;
-      mesh.setAnimationBake(bake, variant === 'crossfade' || variant === 'blend' || variant === 'half');
+      mesh.setAnimationBake(bake, variant === 'nested' ? 2 : variant === 'crossfade' || variant === 'blend' || variant === 'half' ? 1 : 0);
       parent.updateMatrixWorld(true);
       const scene = sceneOf(parent);
 
@@ -318,6 +385,17 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
         ));
         mesh.animationTime = 1.625;
         await compare(scene, sceneOf(reference(mesh, 0, bakedPose(REACH, 0.875)), reference(mesh, 1, identityPose()), reference(mesh, 2, clipPose(REACH, 1))));
+        return result;
+      }
+
+      if (variant === 'nested') {
+        nestedPlays(mesh);
+        const nested = (time: number, nearest: boolean): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedReference(id, time, nearest))));
+        mesh.animationTime = 1.375;
+        await compare(scene, nested(1.375, false));
+        mesh.interpolateFrames = false;
+        mesh.animationTime = 1.4375;
+        await compare(scene, nested(1.4375, true));
         return result;
       }
 
@@ -519,7 +597,7 @@ export async function allFeaturesProbe(kind: Exclude<SkinBackend, 'webgl'>): Pro
     mesh.initSkeleton(rig.skeleton);
     rig.chain[1].rotation.z = 0.5;
     mesh.setBonesAt(0);
-    mesh.setAnimationBake(bake, true);
+    mesh.setAnimationBake(bake, 1);
     mesh.playAnimationAt(1, 0, 0.5, 1, LoopRepeat);
     mesh.playAnimationAt(2, 0, 0, 1, LoopRepeat);
     mesh.playAnimationAt(2, 1, 0, 1, LoopRepeat, 0.5);

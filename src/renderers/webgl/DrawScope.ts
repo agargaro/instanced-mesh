@@ -114,27 +114,33 @@ const noProperties: ClassicMaterialProperties = {};
 /** Bound of the morph texels per instance in the variant number: a weight texture is never wider than this. */
 const texelLimit = 65536;
 /**
- * Morph bake flags in the variant number: 1 for a bake, plus 2 with crossfade records, 4 with normal sums, 8 with color sums and
- * 16 for nearest frames.
+ * Morph bake flags in the variant number: 1 for a bake, plus 2 with crossfade records, 4 with normal sums, 8 with color sums,
+ * 16 for nearest frames and 32 with nested fades.
  */
-const morphBakeFlagCount = 32;
+const morphBakeFlagCount = 64;
 const morphBakeFadeFlag = 2;
 const morphBakeNormalsFlag = 4;
 const morphBakeColorsFlag = 8;
 const morphBakeNearestFlag = 16;
+const morphBakeNestedFlag = 32;
 /** Variant factor of the morph bake flags, then of the skinning dimensions. */
 const morphBakeFactor = 4 * texelLimit;
 const skinFactor = morphBakeFactor * morphBakeFlagCount;
 /**
- * Skinning flags per bone count in the variant number: captured poses, plus record texels per instance (0, 1 or 3) times 2, plus
- * influences minus 1 times 8, plus 32 for nearest-frame baked playback.
+ * Skinning flags per bone count in the variant number: captured poses, plus the playback code times 2, plus influences minus 1
+ * times 8, plus 32 for nearest-frame baked playback.
  */
 const skinFlagCount = 64;
 const posesFlag = 1;
-const recordTexelsFactor = 2;
+const playbackFactor = 2;
 const influencesFactor = 8;
 const nearestFlag = 32;
 const fadeRecordTexels = 3;
+const nestedRecordTexels = 4;
+/** Playback code per record texels: 0 without bake, 1 baked, 2 with crossfade, 3 with nested fades. */
+const playbackCodes = [0, 1, -1, 2, 3];
+/** Variant key segment per playback code. */
+const playbackKeys = ['', 'Baked', 'BakedFade', 'BakedFade2'];
 
 /** @internal */
 export class DrawScope {
@@ -362,7 +368,8 @@ function getMorphVariant(morph: MorphTextures | null, bake: MorphBakeTextures | 
 }
 
 function getMorphBakeFlags(bake: MorphBakeTextures): number {
-  const fade = bake.recordTexels === fadeRecordTexels ? morphBakeFadeFlag : 0;
+  const nested = bake.recordTexels === nestedRecordTexels ? morphBakeFadeFlag + morphBakeNestedFlag : 0;
+  const fade = bake.recordTexels === fadeRecordTexels ? morphBakeFadeFlag : nested;
   const normals = bake.normals ? morphBakeNormalsFlag : 0;
   const colors = bake.colors ? morphBakeColorsFlag : 0;
 
@@ -372,7 +379,8 @@ function getMorphBakeFlags(bake: MorphBakeTextures): number {
 function getMorphBakeKey(flags: number): string {
   if (flags === 0) return '';
 
-  const fade = (flags & morphBakeFadeFlag) === 0 ? '' : 'Fade';
+  const nested = (flags & morphBakeNestedFlag) === 0 ? '' : '2';
+  const fade = (flags & morphBakeFadeFlag) === 0 ? '' : `Fade${nested}`;
   const normals = (flags & morphBakeNormalsFlag) === 0 ? '' : 'N';
   const colors = (flags & morphBakeColorsFlag) === 0 ? '' : 'C';
   const nearest = (flags & morphBakeNearestFlag) === 0 ? '' : 'Nearest';
@@ -396,7 +404,7 @@ function getSkinVariant(skin: SkinTextures): number {
   const nearest = skin.recordTexels !== 0 && !skin.interpolateFrames ? nearestFlag : 0;
   const influences = (skin.influences - 1) * influencesFactor;
 
-  return skin.boneCount * skinFlagCount + poses + skin.recordTexels * recordTexelsFactor + influences + nearest;
+  return skin.boneCount * skinFlagCount + poses + playbackCodes[skin.recordTexels] * playbackFactor + influences + nearest;
 }
 
 function getSkinKey(skin: number): string {
@@ -404,14 +412,12 @@ function getSkinKey(skin: number): string {
 
   const flags = skin % skinFlagCount;
   const playback = flags % influencesFactor;
-  const recordTexels = (playback - playback % recordTexelsFactor) / recordTexelsFactor;
-  const poses = playback % recordTexelsFactor === posesFlag ? 'Poses' : '';
-  const bake = recordTexels === 0 ? '' : 'Baked';
-  const fade = recordTexels === fadeRecordTexels ? 'Fade' : '';
+  const code = (playback - playback % playbackFactor) / playbackFactor;
+  const poses = playback % playbackFactor === posesFlag ? 'Poses' : '';
   const influences = Math.floor(flags / influencesFactor) % (nearestFlag / influencesFactor) + 1;
   const nearest = flags >= nearestFlag ? 'Nearest' : '';
 
-  return `Skin${String(Math.floor(skin / skinFlagCount))}${poses}${bake}${fade}I${String(influences)}${nearest}`;
+  return `Skin${String(Math.floor(skin / skinFlagCount))}${poses}${playbackKeys[code]}I${String(influences)}${nearest}`;
 }
 
 function setSkinUniforms(uniforms: SkinUniformState, skin: SkinTextures | null): void {

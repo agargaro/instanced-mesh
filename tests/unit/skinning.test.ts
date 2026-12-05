@@ -736,11 +736,11 @@ describe('skin box override', () => {
     const bake = new SkeletalAnimationBake(rig.skeleton);
     bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 30, 1, 0])]), 2, rig.armature);
     mesh.setAnimationBake(bake);
-    mesh.setAnimationBake(bake, true);
+    mesh.setAnimationBake(bake, 1);
     bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
     const other = new SkeletalAnimationBake(rig.skeleton);
     other.addClip(new AnimationClip('up', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 0, 50, 0])]), 2, rig.armature);
-    mesh.setAnimationBake(other, false, true);
+    mesh.setAnimationBake(other, 0, true);
     expect(mesh.skinBoundingBox?.equals(given)).toBe(true);
     expect(reads).not.toHaveBeenCalled();
     bake.dispose();

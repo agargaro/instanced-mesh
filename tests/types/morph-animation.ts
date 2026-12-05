@@ -46,7 +46,10 @@ export const skeletalFlag: false = bake.isSkeletalAnimationBake;
 
 const mesh = new InstancedMesh2(geometry, new MeshBasicMaterial(), { createEntityArray: true });
 mesh.setAnimationBake(bake);
-mesh.setAnimationBake(bake, true);
+mesh.setAnimationBake(bake, 1);
+mesh.setAnimationBake(bake, 2);
+// @ts-expect-error The crossfade level is 0, 1 or 2, not a boolean.
+mesh.setAnimationBake(bake, false);
 export const current: AnimationBake | null = mesh.animationBake;
 export const narrowed: number = current !== null && current.isMorphAnimationBake ? current.targetCount : 0;
 // @ts-expect-error A skeletal bake has no target count: narrow with isMorphAnimationBake.

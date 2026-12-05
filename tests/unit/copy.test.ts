@@ -315,7 +315,7 @@ describe('clone', () => {
     const bake = track(new SkeletalAnimationBake(rig.skeleton));
     bake.addClip(new AnimationClip('bend', 1, [new QuaternionKeyframeTrack('mid.quaternion', [0, 1], [0, 0, 0, 1, 0, 0, 0.5, 0.866])]), 4, rig.armature);
     source.setSkinBoundingBox(new Box3(new Vector3(-2, -2, -2), new Vector3(2, 2, 2)));
-    source.setAnimationBake(bake, true);
+    source.setAnimationBake(bake, 1);
     source.playAnimationAt(0, 0, 0.25, 2);
     source.animationTime = 0.5;
     source.interpolateFrames = false;
@@ -323,7 +323,7 @@ describe('clone', () => {
     const clone = adopt(source.clone());
     expect(clone.skeleton).toBe(rig.skeleton);
     expect(clone.animationBake).toBe(bake);
-    expect(clone.animationCrossFade).toBe(true);
+    expect(clone.animationCrossFade).toBe(1);
     expect([clone.animationTime, clone.interpolateFrames, clone.bindMode]).toEqual([0.5, false, 'detached']);
     expect(clone.bindMatrix.elements).toEqual(source.bindMatrix.elements);
     expect(clone.bindMatrixInverse.elements).toEqual(source.bindMatrixInverse.elements);
@@ -338,7 +338,7 @@ describe('clone', () => {
       expect(clone.getBoneMatricesAt(id, new Float32Array(48))).toEqual(source.getBoneMatricesAt(id, new Float32Array(48)));
     }
     // A fixed box stays fixed: computing the bake bounds again does not expand it.
-    clone.setAnimationBake(bake, false);
+    clone.setAnimationBake(bake, 0);
     expect(clone.skinBoundingBox).toEqual(source.skinBoundingBox);
   });
 

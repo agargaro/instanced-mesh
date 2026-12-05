@@ -146,7 +146,7 @@ export class FlagField {
       for (let id = 0; id < this.count; id++) this.writeWeights(id);
       return;
     }
-    mesh.setAnimationBake(this._asset.bake, true);
+    mesh.setAnimationBake(this._asset.bake, 1);
     for (let id = 0; id < this.count; id++) {
       const state = this._state[id];
       const speed = this._speed[id];
@@ -190,7 +190,7 @@ export class FlagField {
     // Shadows show the outline of a flag, not its folds: the two coarsest levels draw them.
     mesh.addShadowLOD(asset.geometries[2]);
     mesh.addShadowLOD(asset.geometries[3], SHADOW_LEVEL_DISTANCE);
-    mesh.setAnimationBake(asset.bake, true);
+    mesh.setAnimationBake(asset.bake, 1);
     mesh.onFrustumEnter = (id, camera, cameraLOD, level) => this.visit(id, camera, cameraLOD, level ?? 0);
 
     const color = new Color();

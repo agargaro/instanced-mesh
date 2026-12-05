@@ -5,11 +5,11 @@ import type { InstanceBuffer, InstanceItemReader } from '../core/InstanceBuffer.
 import type { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { SkeletalAnimationBake } from '../core/SkeletalAnimationBake.js';
 import { bakeTextureShift, bakeTextureWidth } from '../core/BakeTexture.js';
-import { playbackRowSize } from '../utils/animationRecords.js';
+import { nestedRecordSize, playbackRowSize } from '../utils/animationRecords.js';
 import type { AffineRows } from './AffineRows.js';
 import { zeroAffineRows } from './AffineRows.js';
 import { dataTextureNode } from './DataTextureNode.js';
-import { createFramePair, getFadeWeight } from './AnimationPlayback.js';
+import { createFramePair, getFadeWeight, getInnerFadeWeight } from './AnimationPlayback.js';
 import type { FramePair } from './AnimationPlayback.js';
 import { instanceId } from './InstanceId.js';
 import {
@@ -24,6 +24,14 @@ interface BakedPlayback {
   current: FramePair;
   previous: FramePair | null;
   fade: Node<'float'> | null;
+  oldest: OldestRow | null;
+}
+
+interface OldestRow {
+  rows: InstanceItemReader;
+  fadeRow: Node<'vec4'>;
+  clock: Node<'float'>;
+  boneTexels: number;
 }
 
 const framesNodes = new WeakMap<SkeletalAnimationBake, TextureNode>();
@@ -50,18 +58,19 @@ function createPlayback(mesh: InstancedMesh2, poses: PoseSource, id: Node<'int'>
   const rows = records.adapter.createItemReader(id);
   const frames = getFramesNode(bake);
   const playback: BakedPlayback = {
-    poses, frames, interpolate, current: createFramePair(rows.row(0).toVar(), clock, boneTexels, interpolate), previous: null, fade: null
+    poses, frames, interpolate, current: createFramePair(rows.row(0).toVar(), clock, boneTexels, interpolate), previous: null, fade: null, oldest: null
   };
 
   if (records.itemSize !== playbackRowSize) {
-    addCrossfade(playback, rows, clock, boneTexels);
+    addCrossfade(playback, rows, clock, boneTexels, records.itemSize === nestedRecordSize);
   }
 
   return playback;
 }
 
-function addCrossfade(playback: BakedPlayback, rows: InstanceItemReader, clock: Node<'float'>, boneTexels: number): void {
-  const fade = getFadeWeight(rows.row(2).toVar(), clock);
+function addCrossfade(playback: BakedPlayback, rows: InstanceItemReader, clock: Node<'float'>, boneTexels: number, nested: boolean): void {
+  const fadeRow = rows.row(2).toVar();
+  const fade = getFadeWeight(fadeRow, clock);
   const previous: FramePair = { baked: bool(false).toVar(), first: int(0).toVar(), second: int(0).toVar(), weight: float(0).toVar() };
 
   If(fade.lessThan(1), () => {
@@ -75,6 +84,7 @@ function addCrossfade(playback: BakedPlayback, rows: InstanceItemReader, clock: 
 
   playback.previous = previous;
   playback.fade = fade;
+  playback.oldest = nested ? { rows, fadeRow, clock, boneTexels } : null;
 }
 
 function getFramesNode(bake: SkeletalAnimationBake): TextureNode {
@@ -98,8 +108,26 @@ function addFadedRows(playback: BakedPlayback, skin: SkinInfluences, rows: Affin
     const from = zeroAffineRows();
 
     addPlaybackRows(playback, previous, skin, from);
+    if (playback.oldest !== null) {
+      addOldestRows(playback, playback.oldest, skin, from);
+    }
+
     for (let k = 0; k < 3; k++) {
       rows[k].assign(from[k].mul(fade.oneMinus()).add(rows[k].mul(fade)));
+    }
+  });
+}
+
+function addOldestRows(playback: BakedPlayback, oldest: OldestRow, skin: SkinInfluences, from: AffineRows): void {
+  const inner = getInnerFadeWeight(oldest.fadeRow, oldest.clock);
+
+  If(inner.lessThan(1), () => {
+    const pair = createFramePair(oldest.rows.row(3).toVar(), oldest.clock, oldest.boneTexels, playback.interpolate);
+    const rows = zeroAffineRows();
+
+    addPlaybackRows(playback, pair, skin, rows);
+    for (let k = 0; k < 3; k++) {
+      from[k].assign(rows[k].mul(inner.oneMinus()).add(from[k].mul(inner)));
     }
   });
 }

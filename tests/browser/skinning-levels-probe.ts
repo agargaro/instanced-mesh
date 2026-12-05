@@ -277,7 +277,7 @@ export async function skinningLevelsProbe(kind: SkinBackend, variant: SkinningLe
       mesh.interpolateFrames = false;
 
       if (variant === 'nearest-crossfade') {
-        mesh.setAnimationBake(bake, true);
+        mesh.setAnimationBake(bake, 1);
         mesh.animationTime = 1;
         mesh.playAnimationAt(0, 0, 0.09375, 1, LoopRepeat);
         mesh.playAnimationAt(0, 1, 0.3125, 1, LoopOnce, 0.5);

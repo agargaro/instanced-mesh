@@ -189,7 +189,7 @@ const bake = new SkeletalAnimationBake(skinnedMesh.skeleton, { precision: 'full'
 const walk = bake.addClip(gltf.animations[0], 30);   // returns the clip index; frames per second, default 30
 
 const crowd = createInstancedMesh2From(skinnedMesh, { capacity: 5000 }); // a SkinnedMesh brings its skeleton and bind matrix
-crowd.setAnimationBake(bake, true);                  // true: enable crossfades and blends
+crowd.setAnimationBake(bake, 1);                     // 1: crossfades and blends; 2: interrupted fades keep fading out
 crowd.addInstances(5000, (instance) => instance.playAnimation(walk, Math.random() * bake.getClipDuration(walk)));
 
 crowd.animationTime += delta;                        // each frame, on the owner mesh: the only per-frame work
@@ -197,7 +197,7 @@ crowd.animationTime += delta;                        // each frame, on the owner
 
 - Per instance: `playAnimationAt(id, clip, time = 0, speed = 1, loop = LoopRepeat, fadeDuration = 0)`, `setAnimationSpeedAt(id, speed)`, `stopAnimationAt(id, fadeDuration?)`, `blendAnimationAt(id, clip, weight = 0.5, time?, speed?, loop?)`, `setAnimationBlendWeightAt(id, weight)`. Entities have `playAnimation`, `stopAnimation`, `blendAnimation`.
 - Queries: `getAnimationClipAt(id)` (-1 without playback), `getAnimationTimeAt(id)`, `getAnimationTimeLeftAt(id)`, `isAnimationFinishedAt(id)`.
-- `loop` is `LoopRepeat`, `LoopOnce` (clamped at the end) or `LoopPingPong`. Negative speed plays backwards, 0 holds. Fades and blends require `crossFade`.
+- `loop` is `LoopRepeat`, `LoopOnce` (clamped at the end) or `LoopPingPong`. Negative speed plays backwards, 0 holds. Fades and blends require `crossFade` 1 or 2: with 1 a fade interrupted mid-way restarts from the current clip (the pose jumps), with 2 it keeps fading out (16 floats per instance instead of 12).
 - `setAnimationBake` with a skeletal bake requires a skeleton (`initSkeleton` or conversion from a `SkinnedMesh`) with the bake's bone count. Bounds cover every baked frame. `mesh.animationBake` is `SkeletalAnimationBake | MorphAnimationBake | null`: narrow it with `bake.isSkeletalAnimationBake` or `bake.isMorphAnimationBake` (both bakes declare both).
 - Call playback methods and set `animationTime` on the owner mesh, never on a LOD level.
 - `bake.toData()` and `SkeletalAnimationBake.fromData(skeleton, data, options?)` store and restore a bake without a mixer; bone names must match in order.

@@ -25,8 +25,8 @@ function expectMatches(result: ComparisonResult, kind: MorphAnimationBackend): v
 export function morphAnimationSuite(kinds: MorphAnimationBackend[]): void {
   describe.each(kinds)('baked morph animation on %s', (kind) => {
     it.each([
-      'frames', 'interpolated', 'absolute', 'nearest', 'half', 'mixed', 'stopped', 'crossfade', 'blend', 'growth', 'lod', 'shared', 'clips', 'disposed', 'retargeted',
-      'callback', 'bounds', 'skinned'
+      'frames', 'interpolated', 'absolute', 'nearest', 'half', 'mixed', 'stopped', 'crossfade', 'nested', 'nested-absolute', 'blend', 'growth', 'lod', 'shared',
+      'clips', 'disposed', 'retargeted', 'callback', 'bounds', 'skinned'
     ] as const)('draws baked weights like Mesh (%s)', async (variant) => {
       expectMatches(await morphAnimationProbe(kind, variant), kind);
     });
@@ -57,6 +57,11 @@ export function morphAnimationSuite(kinds: MorphAnimationBackend[]): void {
 
     it.each([true, false])('applies baked color targets with MeshPhongMaterial like Mesh (relative=%s)', async (relative) => {
       expectMatches(await morphAnimationColorsProbe(kind, relative, true), kind);
+    });
+
+    it.each([true, false])('lights normals and applies colors of nested fades like Mesh (relative=%s)', async (relative) => {
+      expectMatches(await morphAnimationNormalsProbe(kind, false, relative, true), kind);
+      expectMatches(await morphAnimationColorsProbe(kind, relative, false, true), kind);
     });
 
     it.each(materialCases(kind))('draws position, normal and color targets with the %s material like Mesh (%s weights)', async (name, path) => {

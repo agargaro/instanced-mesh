@@ -76,6 +76,8 @@ assert(partialUpdateSetting === undefined || partialUpdateSetting === '0' || par
 const fallback = process.env['BENCH_BACKEND'] === 'fallback';
 const dirty = process.env['BENCH_DIRTY'] === '1';
 const activeInstances = parameter('BENCH_INSTANCES', 0, 0);
+/** Crossfade level of the fading baked meshes (`BENCH_BAKED=1`); a baseline that takes a boolean reads 2 as `true`. */
+const fadeLevel = parameter('BENCH_CROSSFADE', 1, 1);
 const movingInstances = parameter('BENCH_MOVING', 16, 0);
 const drawsPerMesh = parameter('BENCH_GROUPS', 1, 1);
 const renderObjects = new WeakMap<object, NodeRenderObject>();
@@ -415,7 +417,7 @@ interface BakeApi {
 interface BakedMeshApi {
   animationTime: number;
   readonly animationsBuffer: { prepare(): void } | null;
-  setAnimationBake(bake: BakeApi | null, crossFade?: boolean): void;
+  setAnimationBake(bake: BakeApi | null, crossFade?: number): void;
   playAnimationAt(id: number, clip: number, time?: number, speed?: number, loop?: AnimationActionLoopStyles, fadeDuration?: number): void;
   getBoneMatricesAt(id: number, target: Float32Array): Float32Array;
   getBoneMatrixAt(id: number, boneIndex: number, target: Matrix4): Matrix4;
@@ -437,7 +439,7 @@ function createBakedFixture() {
   bake.addClip(clip, 30, fixture.rig.armature);
   const library = new Bake(fixture.rig.skeleton);
   for (let i = 0; i < libraryClips; i++) library.addClip(clip, 4 + i % 7, fixture.rig.armature);
-  const meshes = [false, true, true, false].map((crossFade, index) => {
+  const meshes = [0, fadeLevel, 1, 0].map((crossFade, index) => {
     const mesh = new runtime.InstancedMesh2(fixture.mesh.geometry, material, { capacity: fixture.count });
     mesh.addInstances(fixture.count);
     (mesh as unknown as SkinnedMeshApi).initSkeleton(fixture.rig.skeleton, false);
@@ -446,10 +448,11 @@ function createBakedFixture() {
     return api;
   });
   for (let id = 0, l = fixture.count; id < l; id++) meshes[3].playAnimationAt(id, id % libraryClips, (id * 0.37) % 1, 1, id % 2 === 0 ? LoopOnce : LoopRepeat);
+  for (let id = 0, l = fixture.count; id < l; id++) meshes[1].playAnimationAt(id, 0, (id * 0.37) % 1, 1, LoopRepeat, 0.25);
   const raycaster = new Raycaster(new Vector3(0, 0, 50), new Vector3(0, 0, -1));
   return {
     Bake, bake, clip, plain: meshes[0], fading: meshes[1], target: new Float32Array(fixture.boneCount * 16), sink: 0, raycaster, hits: [] as Intersection[],
-    toggled: meshes[2], crossFade: true, library, clips: meshes[3], matrix: new Matrix4()
+    toggled: meshes[2], crossFade: 1, library, clips: meshes[3], matrix: new Matrix4()
   };
 }
 
@@ -544,6 +547,12 @@ function bakedReadBatch(): void {
   for (let id = 0, l = skin!.count; id < l; id++) fixture.sink += fixture.plain.getBoneMatricesAt(id, fixture.target)[12];
 }
 
+/** Poses of instances whose fade restarts at the current clock (weight 0): the faded-out rows are read too. */
+function bakedFadeReadBatch(): void {
+  const fixture = baked!;
+  for (let id = 0, l = skin!.count; id < l; id++) fixture.sink += fixture.fading.getBoneMatricesAt(id, fixture.target)[12];
+}
+
 function bakeClipBatch(): void {
   const fixture = baked!;
   const bake = new fixture.Bake(skin!.rig.skeleton);
@@ -622,7 +631,7 @@ function bakeLibraryBoundsBatch(): void {
 /** The same bake with the other crossfade setting: the records are recreated, the baked bounds stay. */
 function crossFadeToggleBatch(): void {
   const fixture = baked!;
-  fixture.crossFade = !fixture.crossFade;
+  fixture.crossFade = fixture.crossFade === 0 ? 1 : 0;
   fixture.toggled.setAnimationBake(fixture.bake, fixture.crossFade);
 }
 
@@ -810,8 +819,9 @@ interface MorphBakeConstructor {
 interface MorphBakedMeshApi extends MorphMeshApi {
   animationTime: number;
   readonly animationsBuffer: { prepare(): void } | null;
-  setAnimationBake(bake: MorphBakeApi | null, crossFade?: boolean): void;
-  playAnimationAt(id: number, clip: number, time?: number, speed?: number, loop?: AnimationActionLoopStyles): void;
+  setAnimationBake(bake: MorphBakeApi | null, crossFade?: number): void;
+  playAnimationAt(id: number, clip: number, time?: number, speed?: number, loop?: AnimationActionLoopStyles, fadeDuration?: number): void;
+  getMorphAt(id: number, target: Mesh): Mesh;
 }
 
 const morphTargets = 8;
@@ -857,12 +867,17 @@ function createMorphBakeFixture() {
   playing.addInstances(count);
   const api = playing as unknown as MorphBakedMeshApi;
   api.setAnimationBake(bake);
+  const fadingMesh = new runtime.InstancedMesh2(morphGeometry, material, { capacity: count });
+  fadingMesh.addInstances(count);
+  const fading = fadingMesh as unknown as MorphBakedMeshApi;
+  fading.setAnimationBake(bake, fadeLevel);
+  for (let id = 0; id < count; id++) fading.playAnimationAt(id, 0, (id * 0.37) % 1, 1, LoopRepeat, 0.25);
   const captured = new runtime.InstancedMesh2(morphGeometry, material, { capacity: count });
   captured.addInstances(count);
   const mixer = new AnimationMixer(source);
   const action = mixer.clipAction(clip);
   action.play();
-  return { Bake, count, vertices, morphGeometry, source, clip, bake, data, playing, api, captured, mixer, action, target: new Mesh(morphGeometry), sink: 0 };
+  return { Bake, count, vertices, morphGeometry, source, clip, bake, data, playing, api, fading, captured, mixer, action, target: new Mesh(morphGeometry), sink: 0 };
 }
 
 const morphBake = morph ? createMorphBakeFixture() : null;
@@ -881,6 +896,17 @@ function morphMixerBatch(): void {
 function morphPlayBatch(): void {
   const fixture = morphBake!;
   for (let id = 0; id < fixture.count; id++) fixture.api.playAnimationAt(id, 0, (id * 0.37) % 1, 1, LoopRepeat);
+}
+
+function morphFadeBatch(): void {
+  const fixture = morphBake!;
+  for (let id = 0; id < fixture.count; id++) fixture.fading.playAnimationAt(id, 0, (id * 0.37) % 1, 1, LoopRepeat, 0.25);
+}
+
+/** Weights of instances whose fade restarts at the current clock (weight 0): the faded-out rows are read too. */
+function morphFadeReadBatch(): void {
+  const fixture = morphBake!;
+  for (let id = 0; id < fixture.count; id++) fixture.sink += (fixture.fading.getMorphAt(id, fixture.target).morphTargetInfluences as number[])[3];
 }
 
 /** A frame of a playing morph crowd: the clock advances and the records prepare (nothing changed, nothing uploads). */
@@ -1081,6 +1107,8 @@ if (uniforms) {
     bench.add(`morph baked: playAnimationAt (${label})`, morphPlayBatch);
     bench.add(`morph baked: frame of a playing crowd, clock + records prepare (${label})`, morphBakedFrameBatch);
     bench.add(`morph baked: getMorphAt of playing instances (${label})`, morphBakedReadBatch);
+    bench.add(`morph baked: playAnimationAt with crossfade (${label})`, morphFadeBatch);
+    bench.add(`morph baked: getMorphAt of fading instances (${label})`, morphFadeReadBatch);
     bench.add(`morph baked: addClip, 1 s at 30 fps (${String(morphTargets)} targets)`, morphAddClipBatch);
     bench.add(`morph baked: vertex frames of a geometry (${String(morphBake.vertices)} vertices, normals, 31 frames)`, morphVertexFramesBatch);
   }
@@ -1103,6 +1131,7 @@ if (uniforms) {
     bench.add(`baked: playAnimationAt with crossfade (${label})`, fadeBatch);
     bench.add(`baked: frame of a playing crowd, clock + records prepare (${label})`, bakedFrameBatch);
     bench.add(`baked: getBoneMatricesAt (${label})`, bakedReadBatch);
+    bench.add(`baked: getBoneMatricesAt of fading instances (${label})`, bakedFadeReadBatch);
     bench.add(`baked: addClip, 1 s at 30 fps (${String(fixture.boneCount)} bones)`, bakeClipBatch);
     bench.add(`baked: 15 clips of 1 s at 30 fps and the texture (${String(fixture.boneCount)} bones)`, bakeLibraryBatch);
     verifyBakedBones();

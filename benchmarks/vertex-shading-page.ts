@@ -327,7 +327,7 @@ function configureMorphBake(library: LibraryModule, name: ShadingCaseName, mesh:
 
   bake.addClip(createMorphClip(0, targets), 30);
   bake.addClip(createMorphClip(4, targets), 30);
-  mesh.setAnimationBake(bake, crossFade);
+  mesh.setAnimationBake(bake, crossFade ? 1 : 0);
 
   if (name.startsWith('morph-baked-weights')) {
     source.morphTargetInfluences = new Array<number>(targets).fill(0.5);
@@ -358,7 +358,7 @@ function configureSkin(library: LibraryModule, name: ShadingCaseName, mesh: Inst
   const crossFade = name === 'skin-crossfade';
 
   bake.addClip(createClip(), 30, rig.root);
-  mesh.setAnimationBake(bake, crossFade);
+  mesh.setAnimationBake(bake, crossFade ? 1 : 0);
 
   for (let id = 0; id < count; id++) {
     mesh.playAnimationAt(id, 0, (id % 20) * 0.05, 1, LoopRepeat);
