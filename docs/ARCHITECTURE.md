@@ -69,6 +69,7 @@ One active renderer per loaded library module:
 
 - `draw slot -> stable ID -> data`. Culling, sorting and LOD reorder IDs, never authoritative channels ([lifecycle](features/lifecycle.md)).
 - Lifecycle, transforms, spatial queries, dirty tracking and selection are renderer-independent. Scratch ownership is safe for nested queries and passes.
+- Instance-space data never depends on the mesh world matrix: a vertex lands at `matrixWorld · instanceMatrix · (instance-space vertex)`. Skinning is always detached: `bindMatrix` and `bindMatrixInverse = bindMatrix⁻¹` are mesh state set by `initSkeleton`, and `updateMatrixWorld` is not overridden ([skinning](features/skinning.md#model)). Moving the mesh therefore never changes culling bounds, the BVH or the bind uploads of classic WebGL.
 
 ### Selection
 

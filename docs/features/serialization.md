@@ -33,7 +33,7 @@ copy(source: this, recursive?: boolean): this;    // default true, as Mesh.copy
 
 - **Independent:** matrices, colors and opacities, captured poses, morph weights, per-instance uniforms and playback records are copied into new buffers of the same capacity, with the source's `partialUpdate`; availability (visibility and occupancy), free IDs and their order, used range, active count and morph weight count are copied. Later writes, additions, removals and resizes of either mesh never affect the other. New buffers upload whole on their first draw.
 - **Shared by reference, as three.js clones share them:** geometry, materials, skeleton, animation bake, the per-instance uniform layout (immutable: locations from the source stay valid on the clone), `onFrustumEnter`.
-- **Copied values:** `bindMatrix`, `bindMatrixInverse`, `bindMode`, `skinBoundingBox` (including a box fixed with `setSkinBoundingBox`), `animationTime`, `interpolateFrames`, `sortObjects`, `perObjectFrustumCulled`, `autoFrustumCulling`, `autoUpdateBVH`, `boundingBox` and `boundingSphere` (cloned, or `null`).
+- **Copied values:** `bindMatrix`, `bindMatrixInverse`, `skinBoundingBox` (including a box fixed with `setSkinBoundingBox`), `animationTime`, `interpolateFrames`, `sortObjects`, `perObjectFrustumCulled`, `autoFrustumCulling`, `autoUpdateBVH`, `boundingBox` and `boundingSphere` (cloned, or `null`).
 - **Selection:** the draw count and draw-index prefix of the mesh and of every level are copied, so a clone with `autoFrustumCulling = false` draws what the source draws; with automatic culling the next draw selects again. Selection caches, LOD hysteresis states and previous-frame matrices start empty (a new ID history: zero velocity on the first draw).
 - **Entities:** with `createEntityArray`, every active ID gets a new entity with the source entity's position, quaternion and scale (and Euler rotation). Entity data is not copied yet: `userData` starts as `null` and the properties the application added to entities are absent on the clone; copy them after cloning when needed.
 - **LOD:** levels are part of the mesh state, kept also with `recursive = false`: the clone gets new level meshes, linked to it, with the same geometries, materials, metrics, hysteresis, `interpolateFrames`, `sortObjects`, shadow flags and Object3D state, in the same lists and order; a mesh shared by the main and shadow lists stays shared. Children keep the source's order.
@@ -54,7 +54,7 @@ CPU (`tests/unit/copy.test.ts`):
 - Empty mesh, sparse population with hidden, removed and reused IDs, an allocation boundary (capacity full).
 - Entities: new objects, same TRS and Euler, `userData` `null`, extra properties absent; temporary-entity meshes.
 - LOD: main and shadow lists, a mesh shared by both lists, metrics, hysteresis, levels linked to the clone (`_lodOwner`), `recursive = false` keeps levels, user children cloned only with `recursive`, child order.
-- Skinning and bakes: skeleton and bake shared, bind matrices and mode copied, fixed skin box kept, records copied.
+- Skinning and bakes: skeleton and bake shared, bind matrices copied, fixed skin box kept, records copied.
 - Errors: clone of a level, copy into a level, copy from a level, different construction options; `copy(this)`.
 - `scene.clone()` clones the meshes it contains through the override.
 - No BVH on the clone, also when the source has one; `copy` disposes the target's BVH.

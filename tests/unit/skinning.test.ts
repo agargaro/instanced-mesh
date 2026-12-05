@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AnimationClip, AnimationMixer, AttachedBindMode, Bone, Box3, LoopOnce, BoxGeometry, DetachedBindMode, Group, Matrix4, MeshBasicMaterial, Object3D,
+  AnimationClip, AnimationMixer, Bone, Box3, LoopOnce, BoxGeometry, DetachedBindMode, Group, Matrix4, MeshBasicMaterial, Object3D,
   OrthographicCamera, PerspectiveCamera, Quaternion, QuaternionKeyframeTrack, Raycaster, Skeleton, SkinnedMesh, Sphere, Vector3, VectorKeyframeTrack
 } from 'three';
-import type { BindMode, BufferGeometry, Intersection, Material } from 'three';
+import type { BufferGeometry, Intersection, Material } from 'three';
 import { WebGPUBackend, WebGPURenderer } from 'three/webgpu';
 import { InstancedMesh2, prepareInstancedRenderer, SkeletalAnimationBake, uninstallInstancedRenderer } from '../../src/index.js';
 import type { InstancedMesh2Params } from '../../src/index.js';
@@ -96,11 +96,11 @@ function referencePose(rig: Rig, excluded: ReadonlySet<string> = new Set()): Flo
 }
 
 describe('skinning setup', () => {
-  it('starts without a skeleton, attached, with identity bind matrices', () => {
+  it('starts without a skeleton or bind mode, with identity bind matrices', () => {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig));
     expect(mesh.skeleton).toBeNull();
-    expect(mesh.bindMode).toBe(AttachedBindMode);
+    expect('bindMode' in mesh).toBe(false);
     expect(mesh.bindMatrix.equals(new Matrix4())).toBe(true);
     expect(mesh.bindMatrixInverse.equals(new Matrix4())).toBe(true);
     expect(mesh.skinBoundingBox).toBeNull();
@@ -200,7 +200,7 @@ describe('skinning setup', () => {
     expectClose(poseAt(mesh, 1), identityPose(4));
   });
 
-  it.each([AttachedBindMode, DetachedBindMode] as BindMode[])('updates bindMatrixInverse in updateMatrixWorld like SkinnedMesh (%s)', (bindMode) => {
+  it('sets bindMatrixInverse with bindMatrix in initSkeleton, as a detached SkinnedMesh, and keeps both when the mesh moves', () => {
     const rig = createRig();
     const parent = new Group();
     parent.position.set(1, 2, 3);
@@ -208,23 +208,30 @@ describe('skinning setup', () => {
     const mesh = create(skinnedGeometry(rig));
     parent.add(mesh);
     mesh.rotation.set(0.3, 0.2, 0.1);
-    const bindMatrix = new Matrix4().makeTranslation(0.25, 0.5, -1);
+    const bindMatrix = new Matrix4().makeRotationZ(0.4).setPosition(0.25, 0.5, -1);
     mesh.initSkeleton(rig.skeleton, true, bindMatrix);
-    mesh.bindMode = bindMode;
-    parent.updateMatrixWorld(true);
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+    expect(mesh.bindMatrix).not.toBe(bindMatrix);
 
     const reference = new SkinnedMesh(mesh.geometry);
+    reference.bindMode = DetachedBindMode;
     reference.bind(rig.skeleton, bindMatrix);
-    reference.bindMode = bindMode;
     parent.add(reference);
     reference.rotation.copy(mesh.rotation);
     parent.updateMatrixWorld(true);
     expectClose(mesh.bindMatrixInverse.elements, reference.bindMatrixInverse.elements);
 
+    const inverse = mesh.bindMatrixInverse.clone();
     mesh.position.x = 4;
-    reference.position.x = 4;
+    parent.rotation.y = 0.7;
     parent.updateMatrixWorld(true);
-    expectClose(mesh.bindMatrixInverse.elements, reference.bindMatrixInverse.elements);
+    mesh.updateWorldMatrix(true, true);
+    expect(mesh.bindMatrixInverse.equals(inverse)).toBe(true);
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+
+    mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeScale(2, 2, 2));
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+    expect(mesh.bindMatrixInverse.equals(inverse)).toBe(true);
   });
 });
 
@@ -347,17 +354,18 @@ describe('pose capture', () => {
     expectClose(poseAt(mesh, 0), referencePose(rig));
   });
 
-  it('keeps captured poses when an attached mesh moves; only bindMatrixInverse follows it', () => {
+  it('keeps captured poses and the inverse bind matrix when the mesh moves', () => {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig), {}, 1);
-    mesh.initSkeleton(rig.skeleton);
+    const bindMatrix = new Matrix4().makeTranslation(0, 0.5, 0);
+    mesh.initSkeleton(rig.skeleton, true, bindMatrix);
     pose(rig, 0.6);
     mesh.setBonesAt(0);
     const captured = poseAt(mesh, 0);
     mesh.position.set(5, -2, 1);
     mesh.updateMatrixWorld();
     expectClose(poseAt(mesh, 0), captured);
-    expectClose(mesh.bindMatrixInverse.elements, mesh.matrixWorld.clone().invert().elements);
+    expectClose(mesh.bindMatrixInverse.elements, bindMatrix.clone().invert().elements);
   });
 
   it('exchanges poses in the Skeleton.boneMatrices layout and copies them between instances', () => {
@@ -700,8 +708,6 @@ describe('skin bounding box', () => {
     const mesh = create(geometry, {}, 1);
     pose(rig, 0.9, 1);
     mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeTranslation(3, 0, 0));
-    mesh.bindMode = DetachedBindMode;
-    mesh.updateMatrixWorld();
     mesh.setMatrixAt(0, new Matrix4().makeTranslation(0, 4, 0));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -784,6 +790,115 @@ describe('skin box override', () => {
     expect(rebuild).toHaveBeenCalledOnce();
   });
 
+  it('culls an off-center skin box with sphere boxes without rebuilding the BVH or warning again', () => {
+    const { mesh } = bent();
+    mesh.setSkinBoundingBox(new Box3(new Vector3(1, -1, -0.5), new Vector3(3, 1, 0.5)));
+    mesh.updateMatrixWorld();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mesh.computeBVH({ getBBoxFromBSphere: true });
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    const camera = new OrthographicCamera(-0.5, 0.5, 1, -1, 0.1, 20);
+    camera.position.set(2, 0, 5);
+    camera.updateMatrixWorld();
+    mesh.performFrustumCulling(camera);
+    mesh.performFrustumCulling(camera);
+    expect(mesh.count).toBe(1);
+    mesh.raycast(new Raycaster(new Vector3(2, 0, 5), new Vector3(0, 0, -1)), []);
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it('rebuilds the BVH when baked frames are added, never while culling or moving', () => {
+    const { mesh, rig } = bent();
+    mesh.updateMatrixWorld();
+    const bake = new SkeletalAnimationBake(rig.skeleton);
+    bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
+    mesh.setAnimationBake(bake);
+    mesh.computeBVH();
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    const before = (mesh.skinBoundingBox as Box3).clone();
+    bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
+    expect((mesh.skinBoundingBox as Box3).max.y).toBeGreaterThan(before.max.y + 10);
+    expect(rebuild).toHaveBeenCalledOnce();
+    const camera = new OrthographicCamera(-50, 50, 50, -50, 0.1, 100);
+    camera.position.set(0, 0, 50);
+    camera.updateMatrixWorld();
+    mesh.performFrustumCulling(camera);
+    mesh.updateMatrixWorld();
+    expect(rebuild).toHaveBeenCalledOnce();
+
+    mesh.position.x = 5;
+    mesh.updateMatrixWorld();
+    mesh.performFrustumCulling(camera);
+    expect(rebuild).toHaveBeenCalledOnce();
+    expectBoxClose(mesh.getCullingBox(), mesh.skinBoundingBox as Box3);
+  });
+
+  it('rebuilds the BVH when computeSkinBoundingBoxFromClips declares more poses', () => {
+    const { mesh, rig } = bent();
+    mesh.updateMatrixWorld();
+    mesh.computeBVH();
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    mesh.computeSkinBoundingBoxFromClips([new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])])], 2, false, rig.armature);
+    expect((mesh.skinBoundingBox as Box3).max.y).toBeGreaterThan(10);
+    expect(rebuild).toHaveBeenCalledOnce();
+    expectBoxClose(mesh.getCullingBox(), mesh.skinBoundingBox as Box3);
+  });
+
+  it('stops following a bake removed by initSkeleton with another skeleton', () => {
+    const { mesh, rig } = bent();
+    const bake = new SkeletalAnimationBake(rig.skeleton);
+    bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
+    mesh.setAnimationBake(bake);
+    mesh.initSkeleton(createRig().skeleton);
+    expect(mesh.animationBake).toBeNull();
+    const box = (mesh.skinBoundingBox as Box3).clone();
+    const version = mesh._selectionVersion;
+    bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
+    expect(mesh._selectionVersion).toBe(version);
+    expect(mesh.skinBoundingBox?.equals(box)).toBe(true);
+  });
+
+  it('includes frames added later with the bounds method of each mesh playing the bake, with or without crossfade', () => {
+    const { mesh: hull, rig } = bent();
+    const { mesh: exact } = bent();
+    const bake = new SkeletalAnimationBake(rig.skeleton);
+    bake.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
+    hull.setAnimationBake(bake, 1);
+    exact.setAnimationBake(bake, 0, true);
+    bake.addClip(new AnimationClip('far', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 40, 0])]), 2, rig.armature);
+    const { mesh: hullReference } = bent();
+    const { mesh: exactReference } = bent();
+    hullReference.setAnimationBake(bake, 1);
+    exactReference.setAnimationBake(bake, 0, true);
+    expect(hull.animationCrossFade).toBe(1);
+    expect((hull.skinBoundingBox as Box3).max.y).toBeGreaterThan(10);
+    expect(hull.skinBoundingBox?.equals(hullReference.skinBoundingBox as Box3)).toBe(true);
+    expect(exact.skinBoundingBox?.equals(exactReference.skinBoundingBox as Box3)).toBe(true);
+    expect(hull.skinBoundingBox?.containsBox(exact.skinBoundingBox as Box3)).toBe(true);
+    expectBoxClose(hull.getCullingBox(), hullReference.getCullingBox());
+    expectBoxClose(exact.getCullingBox(), exactReference.getCullingBox());
+  });
+
+  it('keeps the sphere boxes of a centered skin box until the box changes', () => {
+    const { mesh } = bent();
+    const box = new Box3(new Vector3(-1, -2, -1), new Vector3(1, 2, 1));
+    mesh.setSkinBoundingBox(box);
+    mesh.updateMatrixWorld();
+    mesh.computeBVH({ getBBoxFromBSphere: true });
+    const bvh = mesh.bvh as NonNullable<InstancedMesh2['bvh']>;
+    const rebuild = vi.spyOn(bvh, 'create');
+    mesh.setSkinBoundingBox(box);
+    expect(rebuild).not.toHaveBeenCalled();
+    mesh.setSkinBoundingBox(new Box3(new Vector3(-2, -3, -2), new Vector3(2, 3, 2)));
+    expect(rebuild).toHaveBeenCalledOnce();
+    const radius = Math.sqrt(17);
+    const node = bvh.nodes[0];
+    if (node === undefined) throw new Error('Missing leaf of 0');
+    const leaf = Array.from(node.box as Float32Array);
+    for (let i = 0; i < 6; i++) expect(Math.abs(Math.abs(leaf[i]) - radius)).toBeLessThan(1e-5);
+  });
+
   it('drives culling and raycasting', () => {
     const { mesh } = bent();
     mesh.updateMatrixWorld();
@@ -846,12 +961,10 @@ describe('skinned culling and bounds', () => {
   }
 
   /** Mid bone shifted by 3 along x: the upper half leaves the bind-pose geometry sphere (radius about 1). */
-  function shifted(bvh: boolean, bindMode: BindMode = AttachedBindMode): { mesh: InstancedMesh2; rig: Rig } {
+  function shifted(bvh: boolean): { mesh: InstancedMesh2; rig: Rig } {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig), { capacity: 8 }, 3);
     mesh.initSkeleton(rig.skeleton);
-    mesh.bindMode = bindMode;
-    mesh.updateMatrixWorld();
     rig.mid.position.x = 3;
     mesh.expandSkinBoundingBox();
     mesh.setBonesAt(1);
@@ -906,22 +1019,21 @@ describe('skinned culling and bounds', () => {
     expect(mesh.count).toBe(1);
   });
 
-  it.each([false, true])('culls attached poses where the skeleton is after the mesh moves, detached ones with the mesh (BVH=%s)', (bvh) => {
-    const attached = shifted(bvh).mesh;
-    attached.position.x = 5;
-    attached.updateMatrixWorld();
-    attached.performFrustumCulling(window(3));
-    expect(attached.count).toBeGreaterThan(0);
-    attached.performFrustumCulling(window(8));
-    expect(attached.count).toBe(0);
+  it.each([false, true])('culls poses with the mesh when it moves, without rebuilding the BVH (BVH=%s)', (bvh) => {
+    const { mesh } = shifted(bvh);
+    mesh.performFrustumCulling(window(3));
+    expect(mesh.count).toBeGreaterThan(0);
+    const rebuilds = mesh.bvh === null ? null : vi.spyOn(mesh.bvh, 'create');
+    const box = mesh.getCullingBox().clone();
 
-    const detached = shifted(bvh, DetachedBindMode).mesh;
-    detached.position.x = 5;
-    detached.updateMatrixWorld();
-    detached.performFrustumCulling(window(8));
-    expect(detached.count).toBeGreaterThan(0);
-    detached.performFrustumCulling(window(3));
-    expect(detached.count).toBe(0);
+    mesh.position.x = 5;
+    mesh.updateMatrixWorld();
+    expectBoxClose(mesh.getCullingBox(), box);
+    mesh.performFrustumCulling(window(8));
+    expect(mesh.count).toBeGreaterThan(0);
+    mesh.performFrustumCulling(window(3));
+    expect(mesh.count).toBe(0);
+    if (rebuilds !== null) expect(rebuilds).not.toHaveBeenCalled();
   });
 
   it('contains declared poses in the mesh bounds and Box3.setFromObject', () => {

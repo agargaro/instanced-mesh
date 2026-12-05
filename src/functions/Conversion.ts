@@ -1,4 +1,4 @@
-import { Color, Matrix4, Mesh } from 'three';
+import { AttachedBindMode, Color, Matrix4, Mesh } from 'three';
 import type { BufferGeometry, InstancedMesh, Material, Object3DEventMap, SkinnedMesh } from 'three';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 
@@ -51,10 +51,18 @@ export function createInstancedMesh2From<TGeometry extends BufferGeometry, TMate
 
   if (flags.isSkinnedMesh === true) {
     const skinned = mesh as unknown as SkinnedMesh;
-    result.bindMode = skinned.bindMode;
     result.initSkeleton(skinned.skeleton, true, skinned.bindMatrix);
+    if (skinned.bindMode === AttachedBindMode) {
+      placeAtBindMatrix(result, skinned.bindMatrix);
+    }
   }
   return result;
+}
+
+function placeAtBindMatrix(result: InstancedMesh2, bindMatrix: Matrix4): void {
+  bindMatrix.decompose(result.position, result.quaternion, result.scale);
+  result.matrix.copy(bindMatrix);
+  result.matrixWorld.copy(bindMatrix);
 }
 
 function assertNoInstancedAttributes(geometry: BufferGeometry): void {

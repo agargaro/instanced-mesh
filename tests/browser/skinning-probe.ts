@@ -189,16 +189,16 @@ export class FixedSkinnedMesh extends SkinnedMesh {
 }
 
 /**
- * Independent reference of one instance: a SkinnedMesh with its own rig in the same pose, the mesh's bind matrices and
- * `matrixWorld = mesh.matrixWorld · instanceMatrix`.
+ * Independent reference of one instance: a detached SkinnedMesh with its own rig in the same pose, the mesh's bind matrix,
+ * `bindMatrixInverse = bindMatrix⁻¹` and `matrixWorld = mesh.matrixWorld · instanceMatrix`.
  */
 function reference(mesh: InstancedMesh2, id: number, value: Pose, geometry: BufferGeometry = mesh.geometry, material: Material | Material[] = mesh.material): FixedSkinnedMesh {
   mesh.updateWorldMatrix(true, false);
   const rig = createRig();
   applyPose(rig, value);
   const skinned = new FixedSkinnedMesh(geometry, material);
+  skinned.bindMode = DetachedBindMode;
   skinned.bind(rig.skeleton, mesh.bindMatrix);
-  skinned.bindMatrixInverse.copy(mesh.bindMatrixInverse);
   skinned.matrixAutoUpdate = false;
   skinned.matrix.multiplyMatrices(mesh.matrixWorld, mesh.getMatrixAt(id, new Matrix4()));
   skinned.matrixWorld.copy(skinned.matrix);
@@ -264,13 +264,13 @@ export interface PoseResult extends ComparisonResult {
   warnings: number;
 }
 
-export type PoseVariant = 'attached' | 'detached' | 'moved' | 'growth' | 'callback' | 'bindMatrices' | 'mixed' | 'override' | 'groups' | 'tangents' | 'withoutNormals' | 'lod' | 'rigidLevel'
+export type PoseVariant = 'parent' | 'detached' | 'moved' | 'growth' | 'callback' | 'bindMatrices' | 'mixed' | 'override' | 'groups' | 'tangents' | 'withoutNormals' | 'lod' | 'rigidLevel'
   | 'shaderMaterial';
 
 /**
  * Skinned instances compared with SkinnedMesh references in the same poses.
- * 'attached': transformed parent, three poses (one outside the bind bounds). 'detached': detached mode with a bind matrix.
- * 'moved': attached mesh moved after the capture. 'growth': poses kept across texture rows and storage chunks, new pose on a
+ * 'parent': transformed parent, three poses (one outside the bind bounds). 'detached': a bind matrix under the transformed parent.
+ * 'moved': a mesh with a bind matrix moved after the capture: the instances follow it. 'growth': poses kept across texture rows and storage chunks, new pose on a
  * new ID. 'callback': poses written in onFrustumEnter reach the same draw. 'bindMatrices': two meshes with different bind
  * matrices sharing a material. 'mixed': an ordinary SkinnedMesh sharing the material. 'override': scene override material.
  * 'groups': material array. 'tangents': geometry with tangents. 'withoutNormals': geometry without normals. 'lod': skinned distance levels. 'rigidLevel': a level geometry without skin attributes draws rigid
@@ -310,7 +310,6 @@ export async function poseProbe(kind: SkinBackend, variant: PoseVariant): Promis
           const mesh = resources.mesh(new InstancedMesh2(geometry, material, { capacity: 2 }));
           mesh.addInstances(1, (instance) => instance.position.x = index === 0 ? -1 : 1);
           mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeTranslation(0, index === 0 ? 0.3 : -0.3, 0).multiply(new Matrix4().makeRotationZ(index * 0.4)));
-          mesh.bindMode = DetachedBindMode;
           mesh.updateMatrixWorld();
           capture(mesh, rig, [POSES[index]]);
           return mesh;
@@ -353,7 +352,7 @@ export async function poseProbe(kind: SkinBackend, variant: PoseVariant): Promis
 
       const grown = variant === 'growth';
       const parent = new Group();
-      if (variant === 'attached' || variant === 'moved' || variant === 'detached') {
+      if (variant === 'parent' || variant === 'moved' || variant === 'detached') {
         parent.position.set(0.1, -0.2, 0);
         parent.rotation.z = 0.15;
         parent.scale.set(0.9, 1.1, 1);
@@ -364,9 +363,8 @@ export async function poseProbe(kind: SkinBackend, variant: PoseVariant): Promis
       const mesh = resources.mesh(new InstancedMesh2(geometry, materials, { capacity: grown ? 1 : 3 }));
       parent.add(mesh);
       placeInstances(mesh, grown ? 1 : 3);
-      const bindMatrix = variant === 'detached' ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined;
+      const bindMatrix = variant === 'detached' || variant === 'moved' ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined;
       mesh.initSkeleton(rig.skeleton, true, bindMatrix);
-      if (variant === 'detached') mesh.bindMode = DetachedBindMode;
       parent.updateMatrixWorld(true);
       const scene = sceneOf(parent);
       const references = (count: number): Object3D[] => POSES.slice(0, count).map((value, id) => reference(mesh, id, value, geometry, materials));

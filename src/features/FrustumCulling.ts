@@ -74,10 +74,6 @@ InstancedMesh2.prototype.frustumCulling = function (this: InstancedMesh2, camera
 
   const bvh = this._bvh;
   if (bvh !== null) {
-    if (this.usesAnimatedBounds()) {
-      bvh.updateBounds();
-    }
-
     this.BVHCulling(camera, bvh);
     return;
   }
@@ -117,10 +113,6 @@ InstancedMesh2.prototype.frustumCullingLOD = function (this: InstancedMesh2, inf
     if (bvh === null) {
       this.appendLODLevels(list, camera, cameraLOD, candidates, 0, cullLinear(this, availability, camera, this.getCullingSphere(), candidates, null));
     } else {
-      if (this.usesAnimatedBounds()) {
-        bvh.updateBounds();
-      }
-
       const center = getGeometryBoundingSphere(this.geometry).center;
       const start = this.useDistanceForLOD && !list.hasHysteresis && bvh.boundsContain(center.x, center.y, center.z)
         ? cullBVHLOD(this, availability, list, camera, cameraLOD, bvh)

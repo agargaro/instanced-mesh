@@ -309,7 +309,6 @@ describe('clone', () => {
     source.addInstances(2);
     const bindMatrix = new Matrix4().makeTranslation(0.5, 0, 0);
     source.initSkeleton(rig.skeleton, true, bindMatrix);
-    source.bindMode = 'detached';
     rig.mid.rotation.z = 0.6;
     source.setBonesAt(1);
     const bake = track(new SkeletalAnimationBake(rig.skeleton));
@@ -324,7 +323,7 @@ describe('clone', () => {
     expect(clone.skeleton).toBe(rig.skeleton);
     expect(clone.animationBake).toBe(bake);
     expect(clone.animationCrossFade).toBe(1);
-    expect([clone.animationTime, clone.interpolateFrames, clone.bindMode]).toEqual([0.5, false, 'detached']);
+    expect([clone.animationTime, clone.interpolateFrames]).toEqual([0.5, false]);
     expect(clone.bindMatrix.elements).toEqual(source.bindMatrix.elements);
     expect(clone.bindMatrixInverse.elements).toEqual(source.bindMatrixInverse.elements);
     expect(clone.bindMatrix).not.toBe(source.bindMatrix);

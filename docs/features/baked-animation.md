@@ -172,7 +172,7 @@ One `InstanceBuffer` per owner, shared with LOD levels, created by `setAnimation
 
 - `skinBoundingBox` is used by frustum culling, BVH, sorting, the raycast prefilter and `computeBoundingBox`/`computeBoundingSphere`: it must contain every pose an instance can show, or instances in baked poses outside the bind pose are culled while visible.
 - The box and its sphere depend only on the owner geometry, the bind matrix and the baked frames, never on the animation state: playback, fades and blends change no bound. The BVH is built from the same culling box, and raycasting always tests the same sphere. LOD and shadow levels share the owner's box, see [skinning](skinning.md#bounds).
-- `setAnimationBake` expands it by every baked frame. Frames added later to a bake in use are included at the next read of the skin bounds; the same bake with another `crossFade` keeps them. `computeSkinBoundingBox` and `computeSkinBoundingBoxFromClips` keep the baked frames. Two methods, chosen by `highPrecision`: `true` skins each vertex per frame (cost `frames × vertices`; attributes read and moved to bind space once for all frames), the smallest box; `false` (default) uses per-bone hulls, below. The method of a bake applies to its frames added later. Calling `setAnimationBake` with the same bake and another `highPrecision` recomputes the box as `computeSkinBoundingBox` does (current pose and every baked frame with the new method), since a looser box cannot be narrowed by expansion; another `crossFade` alone keeps it.
+- `setAnimationBake` expands it by every baked frame. Frames added later to a bake in use are included by `addClip`/`addFrames` for every mesh playing the bake, which the bake holds weakly from `setAnimationBake` to `dispose` of the mesh, rebuilding their BVHs when the box grows (a disposed mesh drawn again after frames were added calls `setAnimationBake` first); the same bake with another `crossFade` keeps them. `computeSkinBoundingBox` and `computeSkinBoundingBoxFromClips` keep the baked frames. Two methods, chosen by `highPrecision`: `true` skins each vertex per frame (cost `frames × vertices`; attributes read and moved to bind space once for all frames), the smallest box; `false` (default) uses per-bone hulls, below. The method of a bake applies to its frames added later. Calling `setAnimationBake` with the same bake and another `highPrecision` recomputes the box as `computeSkinBoundingBox` does (current pose and every baked frame with the new method), since a looser box cannot be narrowed by expansion; another `crossFade` alone keeps it.
 - Per-bone hulls (the default for baked frames and clip samples, `highPrecision = false`):
   - Once per owner geometry: for each bone, the convex hull of the bind-space positions (`bindMatrix · v`) of the vertices it influences with a nonzero weight, and the minimum and maximum weight sum of the vertices. Morph targets add, per vertex, the points of its morph range: the 8 corners of the box of its relative deltas (negative and positive parts), or its base and every absolute target.
   - Per frame: every hull point transformed by its bone's rows; the box of the frame is the box of the transformed points, scaled by the minimum and maximum weight sum (0 adds the origin).
@@ -221,7 +221,7 @@ CPU (`tests/unit/baked-animation.test.ts`, `skinning.test.ts`), references `Anim
 - Lifecycle and uploads: new, removed, reused and grown IDs; one changed record listed per call; the clock marks nothing; LOD levels share the clock.
 - Lazy pose storage: sized on the first captured write without shader invalidation; never sized by baked playback.
 - Bounds: every frame, interpolated pose and fade of every level geometry; frames added later; culling (linear and BVH) of a baked pose outside the bind bounds.
-- Raycasting: sphere hits equal the independent reference and contain every `SkinnedMesh.raycast` hit posed with the reference pose, attached and detached, linear and BVH, transformed parent, crossfade.
+- Raycasting: sphere hits equal the independent reference and contain every `SkinnedMesh.raycast` hit posed with the reference pose, identity and translated bind matrix, linear and BVH, transformed parent, crossfade.
 
 Planned extension (CPU):
 
@@ -242,7 +242,7 @@ Planned extension (CPU):
 
 GPU (`tests/browser/baked-animation*.ts`, WebGLRenderer, WebGPU and fallback separately; shader errors fail), references `SkinnedMesh` posed with mixer frames:
 
-- Exact frames and halfway interpolation across loop styles and the repeat wrap, attached with a transformed parent and detached with a bind matrix.
+- Exact frames and halfway interpolation across loop styles and the repeat wrap, under a transformed parent with identity and non-identity bind matrices, against references with `bindMatrixInverse = bindMatrix⁻¹`.
 - Baked, captured and bind-pose instances in one draw; crossfades between clips and to the bind pose.
 - Advancing `animationTime` moves poses without record uploads.
 - Growth across texture rows and storage chunks; LOD levels; two meshes sharing a bake; a clip added after the first draw (texture replaced, bounds extended).

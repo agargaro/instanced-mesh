@@ -1,5 +1,5 @@
 import type { AnimationClip, Box3, Object3D, Skeleton, Sphere } from 'three';
-import { AttachedBindMode, Matrix4 } from 'three';
+import { Matrix4 } from 'three';
 import { InstanceBuffer } from '../core/InstanceBuffer.js';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { SkeletalAnimationBake } from '../core/SkeletalAnimationBake.js';
@@ -52,10 +52,11 @@ declare module '../core/InstancedMesh2.js' {
     /** Sets `skinBoundingBox` to `box` and keeps it: baked frames no longer expand it, until a compute call or `initSkeleton`. */
     setSkinBoundingBox(box: Box3): void;
 
-    /** @internal Updates `bindMatrixInverse` from `bindMode`, as `SkinnedMesh.updateMatrixWorld`. */ updateBindMatrixInverse(): void;
     /** @internal Pose bounds through `bindMatrixInverse`, or the geometry bounds when the owner draws rigid. Reused. */
     getSkinCullingBox(): Box3;
     /** @internal Sphere of `getSkinCullingBox`. Reused. */ getSkinCullingSphere(): Sphere;
+    /** @internal Computes the skin culling box and sphere of the owner from `skinBoundingBox` and `bindMatrixInverse`. */
+    updateSkinCullingBounds(): void;
     /** @internal Expands the skin bounds by the frames added to the bake since the last expansion. */
     syncBakedSkinBounds(): void;
   }
@@ -91,7 +92,7 @@ InstancedMesh2.prototype.initSkeleton = function (this: InstancedMesh2, skeleton
   }
 
   this.bindMatrix.copy(bindMatrix);
-  this.updateBindMatrixInverse();
+  this.bindMatrixInverse.copy(bindMatrix).invert();
   this._skinBounds ??= new SkinBounds();
   this.computeSkinBoundingBox();
 };
@@ -163,10 +164,12 @@ InstancedMesh2.prototype.computeSkinBoundingBox = function (this: InstancedMesh2
   resetSkinBounds(bounds);
   expandByCurrentPose(this, bounds);
   expandByBake(this, bounds, 0);
+  this.updateCullingBounds();
 };
 
 InstancedMesh2.prototype.expandSkinBoundingBox = function (this: InstancedMesh2) {
   expandByCurrentPose(this, getSkinBounds(this));
+  this.updateCullingBounds();
 };
 
 InstancedMesh2.prototype.computeSkinBoundingBoxFromClips = function (this: InstancedMesh2, clips, samplesPerSecond = 30, highPrecision = false, root) {
@@ -177,6 +180,7 @@ InstancedMesh2.prototype.computeSkinBoundingBoxFromClips = function (this: Insta
   resetSkinBounds(bounds);
   expandByPoses(this, bounds, poses, poses.length / (skeleton.bones.length * 12), highPrecision);
   expandByBake(this, bounds, 0);
+  this.updateCullingBounds();
 };
 
 InstancedMesh2.prototype.setSkinBoundingBox = function (this: InstancedMesh2, box) {
@@ -186,31 +190,31 @@ InstancedMesh2.prototype.setSkinBoundingBox = function (this: InstancedMesh2, bo
 
   bounds.box.copy(box);
   bounds.fixed = true;
-};
-
-InstancedMesh2.prototype.updateBindMatrixInverse = function (this: InstancedMesh2) {
-  this.bindMatrixInverse.copy(this.bindMode === AttachedBindMode ? this.matrixWorld : this.bindMatrix).invert();
+  this.updateCullingBounds();
 };
 
 InstancedMesh2.prototype.getSkinCullingBox = function (this: InstancedMesh2) {
   const owner = this._instanceOwner;
-  const bounds = owner._skinBounds as SkinBounds;
   const geometry = owner.geometry;
 
   if (!hasSkinAttributes(geometry)) return getGeometryBoundingBox(geometry);
 
-  owner.syncBakedSkinBounds();
-  return bounds.culling.copy(bounds.box).applyMatrix4(this.bindMatrixInverse);
+  return (owner._skinBounds as SkinBounds).culling;
 };
 
 InstancedMesh2.prototype.getSkinCullingSphere = function (this: InstancedMesh2) {
   const owner = this._instanceOwner;
-  const bounds = owner._skinBounds as SkinBounds;
   const geometry = owner.geometry;
 
   if (!hasSkinAttributes(geometry)) return getGeometryBoundingSphere(geometry);
 
-  return this.getSkinCullingBox().getBoundingSphere(bounds.cullingSphere);
+  return (owner._skinBounds as SkinBounds).cullingSphere;
+};
+
+InstancedMesh2.prototype.updateSkinCullingBounds = function (this: InstancedMesh2) {
+  const bounds = this._skinBounds as SkinBounds;
+
+  bounds.culling.copy(bounds.box).applyMatrix4(this.bindMatrixInverse).getBoundingSphere(bounds.cullingSphere);
 };
 
 InstancedMesh2.prototype.syncBakedSkinBounds = function (this: InstancedMesh2) {
@@ -268,6 +272,7 @@ function endPoseWrite(owner: InstancedMesh2, buffer: InstanceBuffer, id: number)
 
 function dropSkeletalBake(owner: InstancedMesh2): void {
   owner._animationBuffer?.adapter.dispose();
+  (owner._skeletalBake as SkeletalAnimationBake)._owners.delete(owner._bakeOwnerRef as WeakRef<InstancedMesh2>);
   owner._skeletalBake = null;
 }
 

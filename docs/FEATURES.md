@@ -32,7 +32,7 @@ Every row must work on all three configurations (WebGLRenderer, WebGPU, WebGL2 f
 | LOD | `addLOD`, metric/hysteresis, level removal; distance or screen size | Membership of every ID, exact thresholds, multi-level jumps, cameras and sorting | [lod](features/lod.md) |
 | Shadow LOD | `addShadowLOD`, separate from main LOD | Directional/spot/point shadows, six cube faces, multiple lights, culling vs LOD camera | [lod](features/lod.md) |
 | Morph targets | `setMorphAt`, `getMorphAt`; relative/absolute | Per-instance weights, getters without targets, growth, GPU deformation | [morph](features/morph.md) |
-| Skinning | `initSkeleton`, `setBonesAt`, bind matrix, attached/detached | Per-instance poses, hierarchies, inverse bind, resize, main and shadow | [skinning](features/skinning.md) |
+| Skinning | `initSkeleton`, `setBonesAt`, bind matrix (always detached) | Per-instance poses, hierarchies, inverse bind, resize, main and shadow | [skinning](features/skinning.md) |
 | Baked skeletal animation | None (new) | Pixel parity with mixer-posed `SkinnedMesh`, no per-frame uploads, crossfades, shared bakes, bounds over every frame | [baked animation](features/baked-animation.md) |
 | Baked morph animation (VAT) | None (new) | Pixel parity with mixer-posed `Mesh`, no per-frame uploads, crossfades, vertex frames per LOD geometry, bounds over every frame | [morph animation](features/morph-animation.md) |
 | Skinning cost per level | None (new) | Pixel parity of reduced influences and nearest frames with `SkinnedMesh`, measured reduction error, per-level settings, unchanged crossfades | [skinning levels](features/skinning-levels.md) |

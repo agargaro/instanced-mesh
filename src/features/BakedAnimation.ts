@@ -54,6 +54,8 @@ declare module '../core/InstancedMesh2.js' {
     setAnimationBlendWeightAt(id: number, weight: number): void;
 
     /** @internal Sets `animationTime`, rejected on LOD levels. */ setAnimationTime(value: number): void;
+    /** @internal Includes the frames added to the bake in the culling bounds, then updates the BVH. */
+    refreshBakeBounds(): void;
     /** @internal Sets `interpolateFrames`, rebuilding the shaders of this mesh on a change. */ setInterpolateFrames(value: boolean): void;
   }
 }
@@ -73,9 +75,20 @@ InstancedMesh2.prototype.setAnimationBake = function (this: InstancedMesh2, bake
     replaceRecords(this, bake, itemSize, sameBake);
   }
 
+  bake?._owners.add(getBakeOwnerRef(this));
   if (this._skinBounds !== null) {
     syncBakeBounds(this, sameBake, highPrecision);
   }
+
+  this.updateCullingBounds();
+};
+
+InstancedMesh2.prototype.refreshBakeBounds = function (this: InstancedMesh2) {
+  if (this._skinBounds !== null) {
+    this.syncBakedSkinBounds();
+  }
+
+  this.updateCullingBounds();
 };
 
 InstancedMesh2.prototype.playAnimationAt = function (this: InstancedMesh2, id, clip, time = 0, speed = 1, loop = LoopRepeat, fadeDuration = 0) {
@@ -230,8 +243,14 @@ function replaceRecords(mesh: InstancedMesh2, bake: AnimationBake | null, itemSi
 }
 
 function assignBake(mesh: InstancedMesh2, bake: AnimationBake | null): void {
+  (mesh._skeletalBake ?? mesh._morphBake)?._owners.delete(getBakeOwnerRef(mesh));
   mesh._skeletalBake = bake !== null && bake.isSkeletalAnimationBake ? bake : null;
   mesh._morphBake = bake !== null && bake.isMorphAnimationBake ? bake : null;
+}
+
+function getBakeOwnerRef(mesh: InstancedMesh2): WeakRef<InstancedMesh2> {
+  mesh._bakeOwnerRef ??= new WeakRef(mesh);
+  return mesh._bakeOwnerRef;
 }
 
 function syncBakeBounds(mesh: InstancedMesh2, sameBake: boolean, highPrecision: boolean): void {

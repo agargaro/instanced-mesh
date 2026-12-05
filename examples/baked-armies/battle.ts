@@ -846,7 +846,6 @@ function createArmyMesh(asset: MonsterAsset, levels: ArmyLevels, skin: number, b
     mesh.addLOD(levels.geometries[i], material, screen, 0, { interpolateFrames: screen >= NEAREST_FRAME_SCREEN });
   }
   mesh.initSkeleton(asset.skeleton, true, asset.bindMatrix);
-  mesh.bindMode = asset.bindMode;
   mesh.setAnimationBake(asset.bake, 2);
   return mesh;
 }

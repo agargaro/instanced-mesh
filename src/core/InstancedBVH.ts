@@ -176,12 +176,12 @@ export class InstancedBVH {
     this.nodes.fill(undefined);
   }
 
-  /** @internal Rebuilds the tree when the bounds of the drawn geometries changed. */
+  /** @internal Rebuilds the tree when the culling bounds of the target differ from those its leaves were built from. */
   public updateBounds(): void {
     const target = this.target;
     const leaves = this._leaves;
     const sameBounds = target.getCullingBox().equals(leaves.box)
-      && (!leaves.fromSphere || target.getCullingSphere().radius === leaves.radius);
+      && (!leaves.useSphere || target.getCullingSphere().radius === leaves.radius);
 
     if (sameBounds) return;
 

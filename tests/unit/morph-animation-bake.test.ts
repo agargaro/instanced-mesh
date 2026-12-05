@@ -564,6 +564,42 @@ describe('vertex frame limits', () => {
     }
   });
 
+  it('builds the frames of an owner geometry released while in use before checking the limit, leaving state intact', () => {
+    const library = filled(2);
+    const small = create(geometryOf());
+    small.setAnimationBake(library);
+    const geometry = wideGeometry(40000);
+    const mesh = create(geometry);
+    mesh.setAnimationBake(library);
+    geometry.dispose();
+    const version = small._selectionVersion;
+    const box = mesh.getCullingBox().clone();
+    expect(() => library.addClip(swayClip(), 3000)).toThrow(RangeError);
+    geometry.dispose();
+    expect(() => library.addFrames(new Float32Array(103 * 2), 103, 1)).toThrow(RangeError);
+    expect(library.clipCount).toBe(1);
+    expect(library.frameCount).toBe(2);
+    expect(small._selectionVersion).toBe(version);
+    expect(mesh.getCullingBox().equals(box)).toBe(true);
+    library.addFrames(new Float32Array(102 * 2), 102, 1);
+    expect(library.frameCount).toBe(104);
+    expect(small._selectionVersion).toBeGreaterThan(version);
+  });
+
+  it('limits later frames by no geometry of a disposed mesh', () => {
+    const library = filled(2);
+    const geometry = wideGeometry(40000);
+    const mesh = create(geometry);
+    mesh.setAnimationBake(library);
+    mesh.dispose();
+    geometry.dispose();
+    library.addFrames(new Float32Array(200 * 2), 200, 1);
+    expect(library.frameCount).toBe(202);
+    expect(() => {
+      mesh.setAnimationBake(library);
+    }).toThrow(RangeError);
+  });
+
   it('throws half float overflows of added frames in the call, leaving the bake, its vertex frames and the bounds intact', () => {
     const geometry = geometryOf();
     const level = geometryOf();
