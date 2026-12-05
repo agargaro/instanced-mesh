@@ -847,7 +847,9 @@ describe('skin box override', () => {
     mesh.setSkinBoundingBox(new Box3(new Vector3(-2, -3, -2), new Vector3(2, 3, 2)));
     expect(rebuild).toHaveBeenCalledOnce();
     const radius = Math.sqrt(17);
-    const leaf = Array.from(bvh.nodes[0]?.box as Float32Array);
+    const node = bvh.nodes[0];
+    if (node === undefined) throw new Error('Missing leaf of 0');
+    const leaf = Array.from(node.box as Float32Array);
     for (let i = 0; i < 6; i++) expect(Math.abs(Math.abs(leaf[i]) - radius)).toBeLessThan(1e-5);
   });
 

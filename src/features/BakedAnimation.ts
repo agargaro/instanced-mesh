@@ -233,7 +233,8 @@ function replaceRecords(mesh: InstancedMesh2, bake: AnimationBake | null, itemSi
 }
 
 function assignBake(mesh: InstancedMesh2, bake: AnimationBake | null): void {
-  const ref = mesh._bakeOwnerRef ??= new WeakRef(mesh);
+  mesh._bakeOwnerRef ??= new WeakRef(mesh);
+  const ref = mesh._bakeOwnerRef;
 
   (mesh._skeletalBake ?? mesh._morphBake)?._owners.delete(ref);
   bake?._owners.add(ref);

@@ -502,7 +502,9 @@ describe('morph baked bounds', () => {
   });
 
   function leafOf(mesh: InstancedMesh2, id = 0): Box3 {
-    const box = (mesh.bvh as NonNullable<InstancedMesh2['bvh']>).nodes[id]?.box as Float32Array;
+    const node = (mesh.bvh as NonNullable<InstancedMesh2['bvh']>).nodes[id];
+    if (node === undefined) throw new Error(`Missing leaf of ${String(id)}`);
+    const box = node.box as Float32Array;
     return new Box3(new Vector3(box[0], box[2], box[4]), new Vector3(box[1], box[3], box[5]));
   }
 

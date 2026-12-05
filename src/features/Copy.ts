@@ -172,7 +172,8 @@ function copySkin(mesh: InstancedMesh2, source: InstancedMesh2): void {
   mesh._skeletalBake = source._skeletalBake;
   mesh._morphBake = source._morphBake;
   mesh._bakedBoundsFrames = source._bakedBoundsFrames;
-  (source._skeletalBake ?? source._morphBake)?._owners.add(mesh._bakeOwnerRef ??= new WeakRef(mesh));
+  mesh._bakeOwnerRef ??= new WeakRef(mesh);
+  (source._skeletalBake ?? source._morphBake)?._owners.add(mesh._bakeOwnerRef);
   if (source._morphBounds !== null) {
     mesh._morphBounds = copyMorphBounds(source._morphBounds);
   }
