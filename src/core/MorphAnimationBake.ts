@@ -3,6 +3,7 @@ import { PropertyBinding } from 'three';
 import {
   AnimationClipTable, checkFiniteValues, checkFrames, countClipFrames, createSamplingMixer, getSampledFrameCount, releaseSamplingMixer
 } from './AnimationClips.js';
+import { BakeOwners } from './BakeOwners.js';
 import { bakeTextureTexels, bakeTextureWidth, getEmptyBakeTexture, isPrecision } from './BakeTexture.js';
 import { VertexFrames, getFrameTexels } from './VertexFrames.js';
 
@@ -49,6 +50,9 @@ export class MorphAnimationBake {
   public readonly precision: 'full' | 'half';
   /** @internal Clips and their frames. */
   public readonly _clips = new AnimationClipTable();
+  /** @internal Meshes playing the bake, whose bounds follow the frames added to it. */
+  public readonly _owners = new BakeOwners();
+
   private _weights = new Float32Array(0);
   private readonly _vertexFrames = new WeakMap<BufferGeometry, VertexFrames>();
   private readonly _built: VertexFrames[] = [];
@@ -85,7 +89,7 @@ export class MorphAnimationBake {
     this.checkTexels(frameCount);
     sampleClip(this.mesh, root, clip, frameCount, this.targetCount, this.reserveFrames(frameCount), this.frameCount * this.targetCount);
     this.extendVertexFrames(this.frameCount + frameCount);
-    return this._clips.add(frameCount, clip.duration, clip.name);
+    return this.addClipEntry(frameCount, clip.duration, clip.name);
   }
 
   /**
@@ -111,7 +115,7 @@ export class MorphAnimationBake {
     }
 
     this.extendVertexFrames(this.frameCount + frameCount);
-    return this._clips.add(frameCount, duration, name);
+    return this.addClipEntry(frameCount, duration, name);
   }
 
   /** Duration in seconds of a clip. */
@@ -253,6 +257,13 @@ export class MorphAnimationBake {
         built[i].commit(prepared, frameCount);
       }
     }
+  }
+
+  private addClipEntry(frameCount: number, duration: number, name: string): number {
+    const index = this._clips.add(frameCount, duration, name);
+
+    this._owners.refresh();
+    return index;
   }
 
   private checkTexels(frameCount: number): void {

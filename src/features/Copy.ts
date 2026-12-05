@@ -4,6 +4,7 @@ import { InstanceBuffer } from '../core/InstanceBuffer.js';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 import type { InstancedMesh2Params } from '../core/InstancedMesh2.js';
 import type { LODInfo } from '../core/LODInfo.js';
+import { MorphBounds } from '../core/MorphBounds.js';
 import { SkinBounds } from '../core/SkinBounds.js';
 import './Capacity.js';
 import './Instances.js';
@@ -93,6 +94,12 @@ function releaseBuffers(mesh: InstancedMesh2): void {
 }
 
 function releaseSkin(mesh: InstancedMesh2): void {
+  const ref = mesh._bakeOwnerRef;
+
+  if (ref !== null) {
+    (mesh._skeletalBake ?? mesh._morphBake)?._owners.delete(ref);
+  }
+
   mesh._skeleton = null;
   mesh._bindMatrices = null;
   mesh._skinBounds = null;
@@ -165,6 +172,11 @@ function copySkin(mesh: InstancedMesh2, source: InstancedMesh2): void {
   mesh._skeletalBake = source._skeletalBake;
   mesh._morphBake = source._morphBake;
   mesh._bakedBoundsFrames = source._bakedBoundsFrames;
+  (source._skeletalBake ?? source._morphBake)?._owners.add(mesh._bakeOwnerRef ??= new WeakRef(mesh));
+  if (source._morphBounds !== null) {
+    mesh._morphBounds = copyMorphBounds(source._morphBounds);
+  }
+
   if (source._bindMatrices !== null) {
     mesh.bindMatrix.copy(source.bindMatrix);
     mesh.bindMatrixInverse.copy(source.bindMatrixInverse);
@@ -179,8 +191,18 @@ function copySkinBounds(source: SkinBounds): SkinBounds {
   const bounds = new SkinBounds();
 
   bounds.box.copy(source.box);
+  bounds.culling.copy(source.culling);
+  bounds.cullingSphere.copy(source.cullingSphere);
   bounds.fixed = source.fixed;
   bounds.bakeHighPrecision = source.bakeHighPrecision;
+  return bounds;
+}
+
+function copyMorphBounds(source: MorphBounds): MorphBounds {
+  const bounds = new MorphBounds();
+
+  bounds.box.copy(source.box);
+  bounds.sphere.copy(source.sphere);
   return bounds;
 }
 

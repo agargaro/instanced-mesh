@@ -813,6 +813,9 @@ describe('baked bounds', () => {
     other.addClip(new AnimationClip('reach', 1, [new VectorKeyframeTrack('mid.position', [0, 1], [0, 1, 0, 3, 1, 0])]), 2, rig.armature);
     hull.setAnimationBake(other);
     library.addClip(new AnimationClip('up', 1, [new VectorKeyframeTrack('tip.position', [0, 1], [0, 1, 0, 0, 3, 0])]), 2, rig.armature);
+    expect(reads).toHaveBeenCalled();
+    expectContains(exact.skinBoundingBox, skinnedVertices(geometry, library.getClipFrames(2).slice(48, 96)));
+    reads.mockClear();
     hull.setAnimationBake(library);
     expect(reads).not.toHaveBeenCalled();
     expectContains(hull.skinBoundingBox, skinnedVertices(geometry, library.getClipFrames(2).slice(48, 96)));

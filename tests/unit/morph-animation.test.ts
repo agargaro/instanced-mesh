@@ -465,7 +465,7 @@ describe('morph baked bounds', () => {
     expect(mesh.getCullingSphere().equals(replacement.boundingSphere as Sphere)).toBe(true);
   });
 
-  it('includes frames added later at the next read, shared by LOD levels', () => {
+  it('includes frames added later when they are added, shared by LOD levels', () => {
     const geometry = geometryOf();
     const mesh = create(geometry, {}, 1);
     mesh.addLOD(geometryOf({ width: 0.2 }), material(), 10);
@@ -499,6 +499,99 @@ describe('morph baked bounds', () => {
     expect(Array.from(mesh._indexBuffer.array.subarray(0, mesh.count)).sort()).toEqual([0, 1]);
     mesh.performFrustumCulling(window(-3.75));
     expect(mesh.count).toBe(0);
+  });
+
+  function leafOf(mesh: InstancedMesh2, id = 0): Box3 {
+    const box = (mesh.bvh as NonNullable<InstancedMesh2['bvh']>).nodes[id]?.box as Float32Array;
+    return new Box3(new Vector3(box[0], box[2], box[4]), new Vector3(box[1], box[3], box[5]));
+  }
+
+  it.each([false, true])('culls and raycasts an off-center bake without rebuilding the BVH or warning again (sphere=%s)', (getBBoxFromBSphere) => {
+    const geometry = geometryOf();
+    const mesh = create(geometry, { capacity: 8 }, 2);
+    mesh.setMatrixAt(1, new Matrix4().makeTranslation(3, 0, 0));
+    const library = bakeOf(geometry);
+    library.addClip(reachClip(), 4);
+    mesh.setAnimationBake(library);
+    mesh.updateMatrixWorld();
+    expect(mesh.getCullingSphere().center.length()).toBeGreaterThan(0);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    mesh.computeBVH({ getBBoxFromBSphere });
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    for (const x of [3.75, -3.75, 0, 3.75]) mesh.performFrustumCulling(window(x));
+    expect(Array.from(mesh._indexBuffer.array.subarray(0, mesh.count)).sort()).toEqual([0, 1]);
+    mesh.raycast(new Raycaster(new Vector3(0, 0.5, 5), new Vector3(0, 0, -1)), []);
+    expect(rebuild).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(getBBoxFromBSphere ? 1 : 0);
+  });
+
+  it('rebuilds the BVH once when frames are added to the bake, and follows replaced and removed bakes', () => {
+    const geometry = geometryOf();
+    geometry.computeBoundingBox();
+    const mesh = create(geometry, { capacity: 8 }, 1);
+    const library = bakeOf(geometry);
+    library.addClip(swayClip(), 4);
+    mesh.setAnimationBake(library);
+    mesh.updateMatrixWorld();
+    mesh.computeBVH();
+    const rebuild = vi.spyOn(mesh.bvh as NonNullable<InstancedMesh2['bvh']>, 'create');
+    const reach = morphedVertices(geometry, mixerWeights(reachClip(), 1, geometry));
+    expect(reach.some((point) => !leafOf(mesh).containsPoint(point))).toBe(true);
+    library.addClip(reachClip(), 4);
+    expect(rebuild).toHaveBeenCalledOnce();
+    expectContains(leafOf(mesh), reach);
+    mesh.performFrustumCulling(window(3.75));
+    mesh.performFrustumCulling(window(3.75, 1));
+    expect(mesh.count).toBe(1);
+    expect(rebuild).toHaveBeenCalledOnce();
+
+    const other = bakeOf(geometry);
+    other.addClip(swayClip(), 4);
+    mesh.setAnimationBake(other);
+    expect(rebuild).toHaveBeenCalledTimes(2);
+    expect(leafOf(mesh).max.x).toBeLessThan(3);
+    library.addClip(pulseClip(), 10);
+    expect(rebuild).toHaveBeenCalledTimes(2);
+    other.addClip(reachClip(), 4);
+    expect(rebuild).toHaveBeenCalledTimes(3);
+    expectContains(leafOf(mesh), reach);
+    mesh.setAnimationBake(null);
+    expect(rebuild).toHaveBeenCalledTimes(4);
+    expect(leafOf(mesh).containsBox(geometry.boundingBox as Box3)).toBe(true);
+    expect(leafOf(mesh).max.x).toBeLessThan((geometry.boundingBox as Box3).max.x + 1e-5);
+  });
+
+  it('keeps the bounds of copies and of replaced geometries up to date', () => {
+    const geometry = geometryOf();
+    const mesh = create(geometry, {}, 1);
+    const library = bakeOf(geometry);
+    library.addClip(swayClip(), 4);
+    mesh.setAnimationBake(library);
+    const copy = mesh.clone();
+    meshes.push(copy);
+    expect(copy.getCullingBox().equals(mesh.getCullingBox())).toBe(true);
+    library.addClip(reachClip(), 4);
+    expect(copy.getCullingBox().equals(mesh.getCullingBox())).toBe(true);
+    expectContains(copy.getCullingBox(), morphedVertices(geometry, mixerWeights(reachClip(), 1, geometry)));
+
+    const target = create(geometry, {}, 1);
+    const own = bakeOf(geometry);
+    own.addClip(swayClip(), 4);
+    target.setAnimationBake(own);
+    target.copy(mesh);
+    expect(target.getCullingBox().equals(mesh.getCullingBox())).toBe(true);
+    const version = target._selectionVersion;
+    own.addClip(pulseClip(), 10);
+    expect(target._selectionVersion).toBe(version);
+    library.addClip(pulseClip(), 10);
+    expect(target._selectionVersion).toBeGreaterThan(version);
+
+    const wide = geometryOf({ width: 3 });
+    const reference = create(wide, {}, 1);
+    reference.setAnimationBake(library);
+    mesh.geometry = wide;
+    expect(mesh.getCullingBox().equals(reference.getCullingBox())).toBe(true);
+    expect(mesh.getCullingSphere().equals(reference.getCullingSphere())).toBe(true);
   });
 });
 

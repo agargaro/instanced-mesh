@@ -16,6 +16,8 @@ declare module '../core/InstancedMesh2.js' {
     getMorphCullingBox(): Box3;
     /** @internal Geometry sphere of the owner joined with every vertex frame of its morph bake. Reused. */
     getMorphCullingSphere(): Sphere;
+    /** @internal Computes the morph culling bounds of the owner from its geometry and the built vertex frames of its bake. */
+    updateMorphBounds(): void;
   }
 }
 
@@ -38,11 +40,25 @@ InstancedMesh2.prototype.prepareMorphFrames = function (this: InstancedMesh2, ge
 };
 
 InstancedMesh2.prototype.getMorphCullingBox = function (this: InstancedMesh2) {
-  return getMorphBounds(this._instanceOwner).box;
+  return (this._instanceOwner._morphBounds as MorphBounds).box;
 };
 
 InstancedMesh2.prototype.getMorphCullingSphere = function (this: InstancedMesh2) {
-  return getMorphBounds(this._instanceOwner).sphere;
+  return (this._instanceOwner._morphBounds as MorphBounds).sphere;
+};
+
+InstancedMesh2.prototype.updateMorphBounds = function (this: InstancedMesh2) {
+  const bounds = this._morphBounds ??= new MorphBounds();
+  const geometry = this.geometry;
+
+  bounds.box.copy(getGeometryBoundingBox(geometry));
+  bounds.sphere.copy(getGeometryBoundingSphere(geometry));
+  if (geometry.morphAttributes.position === undefined) return;
+
+  const frames = (this._morphBake as MorphAnimationBake).getVertexFrames(geometry);
+
+  bounds.box.union(frames.box);
+  bounds.sphere.union(frames.sphere);
 };
 
 function writeCapturedWeights(owner: InstancedMesh2, id: number, out: number[], count: number): void {
@@ -95,26 +111,4 @@ function blendFadeWeights(owner: InstancedMesh2, record: Float32Array, offset: n
   for (let i = 0; i < count; i++) {
     out[i] = _fadeWeights[i] * (1 - weight) + out[i] * weight;
   }
-}
-
-function getMorphBounds(owner: InstancedMesh2): MorphBounds {
-  const bounds = owner._morphBounds ??= new MorphBounds();
-  const geometry = owner.geometry;
-
-  if (geometry.morphAttributes.position === undefined) {
-    bounds.box.copy(getGeometryBoundingBox(geometry));
-    bounds.sphere.copy(getGeometryBoundingSphere(geometry));
-    bounds.frames = null;
-    return bounds;
-  }
-
-  const frames = (owner._morphBake as MorphAnimationBake).getVertexFrames(geometry);
-
-  if (frames === bounds.frames && frames.version === bounds.version) return bounds;
-
-  bounds.box.copy(getGeometryBoundingBox(geometry)).union(frames.box);
-  bounds.sphere.copy(getGeometryBoundingSphere(geometry)).union(frames.sphere);
-  bounds.frames = frames;
-  bounds.version = frames.version;
-  return bounds;
 }

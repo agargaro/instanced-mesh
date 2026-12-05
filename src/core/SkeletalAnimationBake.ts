@@ -5,6 +5,7 @@ import { PropertyBinding } from 'three';
 import { writeMatrixFromRows, writeRowsFromMatrix } from '../utils/boneMatrices.js';
 import { encodeHalf, roundToHalf } from '../utils/halfFloat.js';
 import { AnimationClipTable, checkFiniteValues, checkFrames, countClipFrames, getSampledFrameCount } from './AnimationClips.js';
+import { BakeOwners } from './BakeOwners.js';
 import {
   bakeRowValues, bakeTextureTexels, bakeTextureWidth, createBakeTexture, getBakeRowCount, getEmptyBakeTexture, isPrecision
 } from './BakeTexture.js';
@@ -50,6 +51,9 @@ export class SkeletalAnimationBake {
   public readonly precision: 'full' | 'half';
   /** @internal Clips and their frames. */
   public readonly _clips = new AnimationClipTable();
+  /** @internal Meshes playing the bake, whose bounds follow the frames added to it. */
+  public readonly _owners = new BakeOwners();
+
   private _frames = new Float32Array(0);
   private _texture: DataTexture | null = null;
   private _textureFrameCount = 0;
@@ -91,7 +95,7 @@ export class SkeletalAnimationBake {
     this.checkTexels(frameCount);
     sampleClipPoses(this.skeleton, root, clip, frameCount, step, this.reserveFrames(frameCount), offset);
     this.roundFrames(frameCount);
-    return this._clips.add(frameCount, clip.duration, clip.name);
+    return this.addClipEntry(frameCount, clip.duration, clip.name);
   }
 
   /**
@@ -116,7 +120,7 @@ export class SkeletalAnimationBake {
     }
 
     this.roundFrames(frameCount);
-    return this._clips.add(frameCount, duration, name);
+    return this.addClipEntry(frameCount, duration, name);
   }
 
   /** Duration in seconds of a clip. */
@@ -197,6 +201,13 @@ export class SkeletalAnimationBake {
 
     this._texture = null;
     texture.dispose();
+  }
+
+  private addClipEntry(frameCount: number, duration: number, name: string): number {
+    const index = this._clips.add(frameCount, duration, name);
+
+    this._owners.refresh();
+    return index;
   }
 
   private checkTexels(frameCount: number): void {
