@@ -68,7 +68,13 @@ declare module '../core/InstancedMesh2.js' {
     /** @internal */ assertNotLODLevel(): void;
     /** @internal Owner culling sphere, shared by every level. Reused. */ getCullingSphere(): Sphere;
     /** @internal Owner culling box, shared by every level. Reused. */ getCullingBox(): Box3;
-    /** @internal Whether the culling bounds can grow between reads (skinning, morph bake). */ usesAnimatedBounds(): boolean;
+    /** @internal Whether the culling bounds come from poses or vertex frames (skinning, morph bake) instead of the geometry. */
+    usesAnimatedBounds(): boolean;
+    /**
+     * @internal Computes the animated culling bounds of the owner after a change of poses, bake frames, skeleton or geometry, and
+     * rebuilds the BVH when they differ from those of its leaves.
+     */
+    updateCullingBounds(): void;
     /** @internal */ beginLODLevels(list: LODList, cameraLOD: Camera): void;
     /** @internal `candidates` may be the level 0 array from its count on: it is then filled in place. */
     appendLODLevels(list: LODList, camera: Camera, cameraLOD: Camera, candidates: Uint32Array, start: number, count: number): void;
@@ -219,6 +225,21 @@ InstancedMesh2.prototype.usesAnimatedBounds = function (this: InstancedMesh2) {
   const owner = this._instanceOwner;
 
   return owner._skinBounds !== null || owner._morphBake !== null;
+};
+
+InstancedMesh2.prototype.updateCullingBounds = function (this: InstancedMesh2) {
+  const owner = this._instanceOwner;
+
+  if (owner._morphBake !== null) {
+    owner.updateMorphBounds();
+  }
+
+  if (owner._skinBounds !== null) {
+    owner.updateSkinCullingBounds();
+  }
+
+  owner._bvh?.updateBounds();
+  owner._selectionVersion++;
 };
 
 InstancedMesh2.prototype.beginLODLevels = function (this: InstancedMesh2, list, cameraLOD) {

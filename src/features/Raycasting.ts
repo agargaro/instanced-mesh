@@ -117,10 +117,6 @@ function getBoundingSphere(mesh: InstancedMesh2): Sphere {
 }
 
 function raycastBVH(mesh: InstancedMesh2, bvh: InstancedBVH, skinSphere: Sphere | null, raycaster: Raycaster, intersects: Intersection[]): void {
-  if (mesh.usesAnimatedBounds()) {
-    bvh.updateBounds();
-  }
-
   const inverse = _inverseMatrix.copy(mesh.matrixWorld).invert();
   const direction = raycaster.ray.direction;
   const e = inverse.elements;

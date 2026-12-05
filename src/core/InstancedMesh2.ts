@@ -132,14 +132,13 @@ export class InstancedMesh2<
   /** Inverse of `bindMatrix`, set with it. */
   public get bindMatrixInverse(): Matrix4 { return getBindMatrices(this._instanceOwner)[1]; }
 
-  /** Box of every declared pose in pose space, used instead of the geometry bounds; `null` without skeleton. */
+  /** Read-only box of every declared pose in pose space, used instead of the geometry bounds; `null` without skeleton. */
   public get skinBoundingBox(): Box3 | null {
     const owner = this._instanceOwner;
     const bounds = owner._skinBounds;
 
     if (bounds === null) return null;
 
-    owner.syncBakedSkinBounds();
     return bounds.box;
   }
 
@@ -203,7 +202,10 @@ export class InstancedMesh2<
   /** @internal Whether `_boneBuffer` holds captured poses. */ public _posesAllocated = false;
   /** @internal `animationBake` when it is a skeletal bake, `null` otherwise. */ public _skeletalBake: SkeletalAnimationBake | null = null;
   /** @internal `animationBake` when it is a morph bake, `null` otherwise. */ public _morphBake: MorphAnimationBake | null = null;
-  /** @internal Culling bounds with a morph bake, created by the first read of them. */ public _morphBounds: MorphBounds | null = null;
+  /** @internal Culling bounds with a morph bake, computed whenever the bake, its frames or the geometry change. */
+  public _morphBounds: MorphBounds | null = null;
+  /** @internal Weak reference to this mesh registered in the owners of its bake, created by the first `setAnimationBake`. */
+  public _bakeOwnerRef: WeakRef<InstancedMesh2> | null = null;
   /** @internal */ public _animationTime = 0;
   /** @internal Frames of the bake included in the skin bounds. */ public _bakedBoundsFrames = 0;
   /** @internal */ public _interpolateFrames = true;
@@ -325,6 +327,12 @@ Object.defineProperty(InstancedMesh2.prototype, 'geometry', {
 
     if (hasBVH && geometry !== previous) {
       this.bvh = null;
+    }
+
+    const morphBake = this._morphBake as MorphAnimationBake | null | undefined;
+
+    if (morphBake !== undefined && morphBake !== null && geometry !== previous) {
+      this.refreshBakeBounds();
     }
   },
   configurable: true

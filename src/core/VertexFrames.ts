@@ -34,8 +34,6 @@ export class VertexFrames {
   public readonly box = new Box3();
   /** Sphere around the geometry's sphere center containing the morphed vertices of every built frame. */
   public readonly sphere = new Sphere();
-  /** Incremented whenever frames are built, so bounds derived from them know when to refresh. */
-  public version = 0;
   private readonly _positions: MorphTargetList;
   private readonly _normals: MorphTargetList | undefined;
   private readonly _colors: MorphTargetList | undefined;
@@ -127,7 +125,6 @@ export class VertexFrames {
     }
 
     this._frameCount = frameCount;
-    this.version++;
   }
 
   /** Created again after frames were built; empty without frames. */
