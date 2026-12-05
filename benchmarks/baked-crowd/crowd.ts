@@ -294,7 +294,6 @@ function createGiant(asset: MonsterAsset, backend: string): InstancedMesh2 {
 
 function bindSkeleton(mesh: InstancedMesh2, asset: MonsterAsset): void {
   mesh.initSkeleton(asset.skeleton, true, asset.bindMatrix);
-  mesh.bindMode = asset.bindMode;
   mesh.setAnimationBake(asset.bake, true);
   mesh.castShadow = true;
   mesh.receiveShadow = true;

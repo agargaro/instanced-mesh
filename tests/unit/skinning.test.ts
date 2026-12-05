@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  AnimationClip, AnimationMixer, AttachedBindMode, Bone, Box3, LoopOnce, BoxGeometry, DetachedBindMode, Group, Matrix4, MeshBasicMaterial, Object3D,
+  AnimationClip, AnimationMixer, Bone, Box3, LoopOnce, BoxGeometry, DetachedBindMode, Group, Matrix4, MeshBasicMaterial, Object3D,
   OrthographicCamera, PerspectiveCamera, Quaternion, QuaternionKeyframeTrack, Raycaster, Skeleton, SkinnedMesh, Sphere, Vector3, VectorKeyframeTrack
 } from 'three';
-import type { BindMode, BufferGeometry, Intersection, Material } from 'three';
+import type { BufferGeometry, Intersection, Material } from 'three';
 import { WebGPUBackend, WebGPURenderer } from 'three/webgpu';
 import { InstancedMesh2, prepareInstancedRenderer, SkeletalAnimationBake, uninstallInstancedRenderer } from '../../src/index.js';
 import type { InstancedMesh2Params } from '../../src/index.js';
@@ -96,11 +96,11 @@ function referencePose(rig: Rig, excluded: ReadonlySet<string> = new Set()): Flo
 }
 
 describe('skinning setup', () => {
-  it('starts without a skeleton, attached, with identity bind matrices', () => {
+  it('starts without a skeleton or bind mode, with identity bind matrices', () => {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig));
     expect(mesh.skeleton).toBeNull();
-    expect(mesh.bindMode).toBe(AttachedBindMode);
+    expect('bindMode' in mesh).toBe(false);
     expect(mesh.bindMatrix.equals(new Matrix4())).toBe(true);
     expect(mesh.bindMatrixInverse.equals(new Matrix4())).toBe(true);
     expect(mesh.skinBoundingBox).toBeNull();
@@ -200,7 +200,7 @@ describe('skinning setup', () => {
     expectClose(poseAt(mesh, 1), identityPose(4));
   });
 
-  it.each([AttachedBindMode, DetachedBindMode] as BindMode[])('updates bindMatrixInverse in updateMatrixWorld like SkinnedMesh (%s)', (bindMode) => {
+  it('sets bindMatrixInverse with bindMatrix in initSkeleton, as a detached SkinnedMesh, and keeps both when the mesh moves', () => {
     const rig = createRig();
     const parent = new Group();
     parent.position.set(1, 2, 3);
@@ -208,23 +208,30 @@ describe('skinning setup', () => {
     const mesh = create(skinnedGeometry(rig));
     parent.add(mesh);
     mesh.rotation.set(0.3, 0.2, 0.1);
-    const bindMatrix = new Matrix4().makeTranslation(0.25, 0.5, -1);
+    const bindMatrix = new Matrix4().makeRotationZ(0.4).setPosition(0.25, 0.5, -1);
     mesh.initSkeleton(rig.skeleton, true, bindMatrix);
-    mesh.bindMode = bindMode;
-    parent.updateMatrixWorld(true);
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+    expect(mesh.bindMatrix).not.toBe(bindMatrix);
 
     const reference = new SkinnedMesh(mesh.geometry);
+    reference.bindMode = DetachedBindMode;
     reference.bind(rig.skeleton, bindMatrix);
-    reference.bindMode = bindMode;
     parent.add(reference);
     reference.rotation.copy(mesh.rotation);
     parent.updateMatrixWorld(true);
     expectClose(mesh.bindMatrixInverse.elements, reference.bindMatrixInverse.elements);
 
+    const inverse = mesh.bindMatrixInverse.clone();
     mesh.position.x = 4;
-    reference.position.x = 4;
+    parent.rotation.y = 0.7;
     parent.updateMatrixWorld(true);
-    expectClose(mesh.bindMatrixInverse.elements, reference.bindMatrixInverse.elements);
+    mesh.updateWorldMatrix(true, true);
+    expect(mesh.bindMatrixInverse.equals(inverse)).toBe(true);
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+
+    mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeScale(2, 2, 2));
+    expect(mesh.bindMatrix.equals(bindMatrix)).toBe(true);
+    expect(mesh.bindMatrixInverse.equals(inverse)).toBe(true);
   });
 });
 
@@ -347,17 +354,18 @@ describe('pose capture', () => {
     expectClose(poseAt(mesh, 0), referencePose(rig));
   });
 
-  it('keeps captured poses when an attached mesh moves; only bindMatrixInverse follows it', () => {
+  it('keeps captured poses and the inverse bind matrix when the mesh moves', () => {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig), {}, 1);
-    mesh.initSkeleton(rig.skeleton);
+    const bindMatrix = new Matrix4().makeTranslation(0, 0.5, 0);
+    mesh.initSkeleton(rig.skeleton, true, bindMatrix);
     pose(rig, 0.6);
     mesh.setBonesAt(0);
     const captured = poseAt(mesh, 0);
     mesh.position.set(5, -2, 1);
     mesh.updateMatrixWorld();
     expectClose(poseAt(mesh, 0), captured);
-    expectClose(mesh.bindMatrixInverse.elements, mesh.matrixWorld.clone().invert().elements);
+    expectClose(mesh.bindMatrixInverse.elements, bindMatrix.clone().invert().elements);
   });
 
   it('exchanges poses in the Skeleton.boneMatrices layout and copies them between instances', () => {
@@ -700,8 +708,6 @@ describe('skin bounding box', () => {
     const mesh = create(geometry, {}, 1);
     pose(rig, 0.9, 1);
     mesh.initSkeleton(rig.skeleton, true, new Matrix4().makeTranslation(3, 0, 0));
-    mesh.bindMode = DetachedBindMode;
-    mesh.updateMatrixWorld();
     mesh.setMatrixAt(0, new Matrix4().makeTranslation(0, 4, 0));
     geometry.computeBoundingBox();
     geometry.computeBoundingSphere();
@@ -846,12 +852,10 @@ describe('skinned culling and bounds', () => {
   }
 
   /** Mid bone shifted by 3 along x: the upper half leaves the bind-pose geometry sphere (radius about 1). */
-  function shifted(bvh: boolean, bindMode: BindMode = AttachedBindMode): { mesh: InstancedMesh2; rig: Rig } {
+  function shifted(bvh: boolean): { mesh: InstancedMesh2; rig: Rig } {
     const rig = createRig();
     const mesh = create(skinnedGeometry(rig), { capacity: 8 }, 3);
     mesh.initSkeleton(rig.skeleton);
-    mesh.bindMode = bindMode;
-    mesh.updateMatrixWorld();
     rig.mid.position.x = 3;
     mesh.expandSkinBoundingBox();
     mesh.setBonesAt(1);
@@ -906,22 +910,21 @@ describe('skinned culling and bounds', () => {
     expect(mesh.count).toBe(1);
   });
 
-  it.each([false, true])('culls attached poses where the skeleton is after the mesh moves, detached ones with the mesh (BVH=%s)', (bvh) => {
-    const attached = shifted(bvh).mesh;
-    attached.position.x = 5;
-    attached.updateMatrixWorld();
-    attached.performFrustumCulling(window(3));
-    expect(attached.count).toBeGreaterThan(0);
-    attached.performFrustumCulling(window(8));
-    expect(attached.count).toBe(0);
+  it.each([false, true])('culls poses with the mesh when it moves, without rebuilding the BVH (BVH=%s)', (bvh) => {
+    const { mesh } = shifted(bvh);
+    mesh.performFrustumCulling(window(3));
+    expect(mesh.count).toBeGreaterThan(0);
+    const rebuilds = mesh.bvh === null ? null : vi.spyOn(mesh.bvh, 'create');
+    const box = mesh.getCullingBox().clone();
 
-    const detached = shifted(bvh, DetachedBindMode).mesh;
-    detached.position.x = 5;
-    detached.updateMatrixWorld();
-    detached.performFrustumCulling(window(8));
-    expect(detached.count).toBeGreaterThan(0);
-    detached.performFrustumCulling(window(3));
-    expect(detached.count).toBe(0);
+    mesh.position.x = 5;
+    mesh.updateMatrixWorld();
+    expectBoxClose(mesh.getCullingBox(), box);
+    mesh.performFrustumCulling(window(8));
+    expect(mesh.count).toBeGreaterThan(0);
+    mesh.performFrustumCulling(window(3));
+    expect(mesh.count).toBe(0);
+    if (rebuilds !== null) expect(rebuilds).not.toHaveBeenCalled();
   });
 
   it('contains declared poses in the mesh bounds and Box3.setFromObject', () => {

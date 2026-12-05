@@ -218,7 +218,7 @@ CPU (`tests/unit/baked-animation.test.ts`, `skinning.test.ts`), references `Anim
 - Lifecycle and uploads: new, removed, reused and grown IDs; one changed record listed per call; the clock marks nothing; LOD levels share the clock.
 - Lazy pose storage: sized on the first captured write without shader invalidation; never sized by baked playback.
 - Bounds: every frame, interpolated pose and fade of every level geometry; frames added later; culling (linear and BVH) of a baked pose outside the bind bounds.
-- Raycasting: sphere hits equal the independent reference and contain every `SkinnedMesh.raycast` hit posed with the reference pose, attached and detached, linear and BVH, transformed parent, crossfade.
+- Raycasting: sphere hits equal the independent reference and contain every `SkinnedMesh.raycast` hit posed with the reference pose, identity and translated bind matrix, linear and BVH, transformed parent, crossfade.
 
 Planned extension (CPU):
 
@@ -239,7 +239,7 @@ Planned extension (CPU):
 
 GPU (`tests/browser/baked-animation*.ts`, WebGLRenderer, WebGPU and fallback separately; shader errors fail), references `SkinnedMesh` posed with mixer frames:
 
-- Exact frames and halfway interpolation across loop styles and the repeat wrap, attached with a transformed parent and detached with a bind matrix.
+- Exact frames and halfway interpolation across loop styles and the repeat wrap, under a transformed parent with identity and non-identity bind matrices, against references with `bindMatrixInverse = bindMatrix⁻¹`.
 - Baked, captured and bind-pose instances in one draw; crossfades between clips and to the bind pose.
 - Advancing `animationTime` moves poses without record uploads.
 - Growth across texture rows and storage chunks; LOD levels; two meshes sharing a bake; a clip added after the first draw (texture replaced, bounds extended).

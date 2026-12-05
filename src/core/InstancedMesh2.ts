@@ -1,8 +1,8 @@
 import type {
-  BindMode, Box3, BufferAttribute, BufferGeometry, Camera, Group, InterleavedBufferAttribute, Material, Object3DEventMap, Scene, Skeleton,
+  Box3, BufferAttribute, BufferGeometry, Camera, Group, InterleavedBufferAttribute, Material, Object3DEventMap, Scene, Skeleton,
   Sphere, WebGLRenderer
 } from 'three';
-import { AttachedBindMode, Matrix4, Mesh } from 'three';
+import { Matrix4, Mesh } from 'three';
 import { getRendererContext } from '../install/ActiveInstallation.js';
 import type { OnFrustumEnterCallback } from '../features/FrustumCulling.js';
 import type { InstanceUniformLayout } from '../utils/uniformLayout.js';
@@ -126,10 +126,10 @@ export class InstancedMesh2<
   /** Skeleton whose poses the instances store, `null` until `initSkeleton`. */
   public get skeleton(): Skeleton | null { return this._instanceOwner._skeleton; }
 
-  /** Bind matrix of the poses, as `SkinnedMesh.bindMatrix`. */
+  /** Bind matrix of the poses, as `SkinnedMesh.bindMatrix`, set by `initSkeleton`. */
   public get bindMatrix(): Matrix4 { return getBindMatrices(this._instanceOwner)[0]; }
 
-  /** Inverse bind matrix, as `SkinnedMesh.bindMatrixInverse`. */
+  /** Inverse of `bindMatrix`, set with it. */
   public get bindMatrixInverse(): Matrix4 { return getBindMatrices(this._instanceOwner)[1]; }
 
   /** Box of every declared pose in pose space, used instead of the geometry bounds; `null` without skeleton. */
@@ -196,8 +196,6 @@ export class InstancedMesh2<
   public onFrustumEnter: OnFrustumEnterCallback | null = null;
   public autoFrustumCulling = true;
   public autoUpdateBVH = true;
-  /** Whether `bindMatrixInverse` follows the mesh world matrix (attached) or `bindMatrix` (detached), as in `SkinnedMesh`. */
-  public bindMode: BindMode = AttachedBindMode;
   /** @internal */ public _skeleton: Skeleton | null = null;
   /** @internal `bindMatrix` and `bindMatrixInverse`, created on first access. */ public _bindMatrices: [Matrix4, Matrix4] | null = null;
   /** @internal */ public _skinBounds: SkinBounds | null = null;
@@ -257,13 +255,6 @@ export class InstancedMesh2<
     super.copy(source, false);
     this.copyInstancesFrom(source, recursive);
     return this;
-  }
-
-  public override updateMatrixWorld(force?: boolean): void {
-    super.updateMatrixWorld(force);
-    if (this._skeleton !== null) {
-      this.updateBindMatrixInverse();
-    }
   }
 
   /** Frees the GPU resources of the mesh and of its LOD levels; CPU data are kept, so the mesh can be drawn again. */

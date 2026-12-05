@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { AnimationClip, BufferAttribute, BufferGeometry } from 'three';
 import type {
-  BindMode, CompressedArrayTexture, CompressedTexture, KeyframeTrack, Matrix4, MeshStandardMaterial, Object3D, Skeleton, SkinnedMesh, WebGLRenderer
+  CompressedArrayTexture, CompressedTexture, KeyframeTrack, Matrix4, MeshStandardMaterial, Object3D, Skeleton, SkinnedMesh, WebGLRenderer
 } from 'three';
 import type { GLTF } from 'three/addons/loaders/GLTFLoader.js';
 import type { WebGPURenderer } from 'three/webgpu';
@@ -63,7 +63,6 @@ export interface MonsterAsset {
   kind: MonsterKind;
   skeleton: Skeleton;
   bindMatrix: Matrix4;
-  bindMode: BindMode;
   geometry: BufferGeometry;
   lods: BufferGeometry[];
   shadowLod: BufferGeometry | null;
@@ -131,7 +130,6 @@ async function createMonster(kind: MonsterKind, model: GLTF, variants: Compresse
     kind,
     skeleton: source.skeleton,
     bindMatrix: source.bindMatrix.clone(),
-    bindMode: source.bindMode,
     geometry: base,
     lods,
     shadowLod,

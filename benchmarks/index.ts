@@ -399,9 +399,13 @@ function createSkinningFixture() {
   rigid.addInstances(selectionInstances, place);
   oneBone.addInstances(selectionInstances, place);
   (oneBone as unknown as SkinnedMeshApi).initSkeleton(new Skeleton([new Bone()]));
+  const bvh = new runtime.InstancedMesh2(createSkinnedGeometry(2, 4), material, { capacity: selectionInstances });
+  bvh.addInstances(selectionInstances, place);
+  (bvh as unknown as SkinnedMeshApi).initSkeleton(new Skeleton([new Bone(), new Bone()]));
+  bvh.computeBVH();
   const view = new PerspectiveCamera(60, 1.6, 0.1, 1000);
   view.updateMatrixWorld();
-  return { count, rig, boneCount, mesh, api, mixer, action, library, reference: new Float32Array(count * boneCount * 16), rigid, oneBone, view };
+  return { count, rig, boneCount, mesh, api, mixer, action, library, reference: new Float32Array(count * boneCount * 16), rigid, oneBone, bvh, view, step: 0 };
 }
 
 const skin = skinning ? createSkinningFixture() : null;
@@ -716,6 +720,25 @@ function skinnedSelection(): void {
   skin!.oneBone.performFrustumCulling(skin!.view);
 }
 
+/** 1000 `updateMatrixWorld` calls of a skinned mesh without children, the per-frame scene traversal cost of one mesh. */
+function skinnedUpdateMatrixWorldBatch(): void {
+  const mesh = skin!.oneBone;
+  for (let i = 0; i < 1000; i++) mesh.updateMatrixWorld(true);
+}
+
+function skinnedBVHSelection(): void {
+  skin!.bvh.performFrustumCulling(skin!.view);
+}
+
+/** The skinned BVH mesh (two-bone strip, skin attributes) moved by ±0.5 along x before each selection, as a moving crowd container. */
+function movingSkinnedBVHSelection(): void {
+  const fixture = skin!;
+  const mesh = fixture.bvh;
+  mesh.position.x = (fixture.step++ & 1) === 0 ? 0.5 : -0.5;
+  mesh.updateMatrixWorld(true);
+  mesh.performFrustumCulling(fixture.view);
+}
+
 /** Captured poses equal `Skeleton.boneMatrices` after a hierarchy update; skinned and rigid selections agree. */
 function verifySkinning(): void {
   const fixture = skin!;
@@ -731,6 +754,20 @@ function verifySkinning(): void {
   skinnedSelection();
   assert(fixture.rigid.count > 0 && fixture.rigid.count < selectionInstances, 'Selection must be partial');
   assert.equal(fixture.oneBone.count, fixture.rigid.count, 'Skinned selection differs from rigid selection with equal bounds');
+  const tree = fixture.bvh.bvh;
+  fixture.bvh.bvh = null;
+  fixture.bvh.performFrustumCulling(fixture.view);
+  const linear = new Set(fixture.bvh._indexBuffer.array.subarray(0, fixture.bvh.count));
+  fixture.bvh.bvh = tree;
+  skinnedBVHSelection();
+  const selected = new Set(fixture.bvh._indexBuffer.array.subarray(0, fixture.bvh.count));
+  assert(linear.size > 0, 'Skinned linear selection must not be empty');
+  for (const id of linear) assert(selected.has(id), `Skinned BVH selection misses instance ${String(id)} of the linear selection`);
+  assert(fixture.bvh.count < selectionInstances, 'Skinned BVH selection must be partial');
+  movingSkinnedBVHSelection();
+  assert(fixture.bvh.count > 0 && fixture.bvh.count < selectionInstances, 'Moving BVH selection must be partial');
+  fixture.bvh.position.x = 0;
+  fixture.bvh.updateMatrixWorld(true);
 }
 
 interface MorphMeshApi {
@@ -1097,6 +1134,9 @@ if (uniforms) {
   bench.add(`three.js reference: updateMatrixWorld + Skeleton.update + copy (${label})`, threeReferenceBatch);
   bench.add(`linear selection, rigid (${String(selectionInstances)} instances)`, rigidSelection);
   bench.add(`linear selection, skinned (${String(selectionInstances)} instances)`, skinnedSelection);
+  bench.add('skinned mesh updateMatrixWorld (1000 calls)', skinnedUpdateMatrixWorldBatch);
+  bench.add(`BVH selection, skinned (${String(selectionInstances)} instances)`, skinnedBVHSelection);
+  bench.add(`BVH selection, skinned, mesh moved per selection (${String(selectionInstances)} instances)`, movingSkinnedBVHSelection);
   if (baked !== null) {
     verifyBaked();
     bench.add(`baked: playAnimationAt (${label})`, playBatch);

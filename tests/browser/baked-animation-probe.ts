@@ -1,6 +1,6 @@
 import type { AnimationActionLoopStyles, BufferGeometry, Material } from 'three';
 import {
-  AmbientLight, AnimationClip, AnimationMixer, Bone, DetachedBindMode, DirectionalLight, DoubleSide, Float32BufferAttribute, FloatType, Group, LoopOnce, LoopPingPong,
+  AmbientLight, AnimationClip, AnimationMixer, Bone, DirectionalLight, DoubleSide, Float32BufferAttribute, FloatType, Group, LoopOnce, LoopPingPong,
   LoopRepeat, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, Object3D, OrthographicCamera, PerspectiveCamera, PlaneGeometry, PointLight,
   Quaternion, QuaternionKeyframeTrack, Scene, Skeleton, SpotLight, Vector3, VectorKeyframeTrack, WebGLRenderTarget
 } from 'three';
@@ -84,13 +84,13 @@ function poseSkeleton(boneMatrices: Float32Array): Skeleton {
   return new Skeleton(bones, inverses);
 }
 
-/** Independent reference of one instance: a SkinnedMesh with the given bone matrices, the mesh bind matrices and its instance transform. */
+/** Independent reference of one instance: a SkinnedMesh with the given bone matrices, the mesh bind matrix and its inverse, and its instance transform. */
 export function reference(mesh: InstancedMesh2, id: number, boneMatrices: Float32Array, geometry: BufferGeometry = mesh.geometry, material: Material | Material[] = mesh.material): FixedSkinnedMesh {
   mesh.updateWorldMatrix(true, false);
   const skinned = new FixedSkinnedMesh(geometry, material);
   skinned.skeleton = poseSkeleton(boneMatrices);
   skinned.bindMatrix.copy(mesh.bindMatrix);
-  skinned.bindMatrixInverse.copy(mesh.bindMatrixInverse);
+  skinned.bindMatrixInverse.copy(mesh.bindMatrix).invert();
   skinned.matrixAutoUpdate = false;
   skinned.matrix.multiplyMatrices(mesh.matrixWorld, mesh.getMatrixAt(id, new Matrix4()));
   skinned.matrixWorld.copy(skinned.matrix);
@@ -137,8 +137,8 @@ interface RecordState { _animationBuffer: { uploadedVersion: number } | null }
 /**
  * Baked instances compared with SkinnedMesh references posed by mixer frames.
  * 'frames': transformed parent, three plays (repeat, ping-pong backwards, once at double speed) at exact frames, at two clock
- * values. 'interpolated': clock values halfway between frames, across the repeat wrap. 'detached': detached mode with a bind
- * matrix. 'mixed': baked, captured and bind-pose instances in one draw. 'crossfade': a fade between clips, a fade to the bind pose
+ * values. 'interpolated': clock values halfway between frames, across the repeat wrap. 'detached': a bind matrix under the
+ * transformed parent. 'mixed': baked, captured and bind-pose instances in one draw. 'crossfade': a fade between clips, a fade to the bind pose
  * and a plain play, halfway. 'clock': advancing `animationTime` only moves the poses and uploads no record. 'growth': records kept
  * across texture rows and storage chunks, new play on a new ID. 'lod': baked distance levels. 'shared': two meshes with
  * different geometries sharing one bake. 'clips': a clip added to the bake after the first draw replaces its texture, and its
@@ -218,7 +218,6 @@ export async function bakedProbe(kind: SkinBackend, variant: BakedVariant): Prom
       mesh.addInstances(grown ? 1 : 3, (instance, id) => instance.position.set(X[id], 0, 0));
       const detached = variant === 'detached';
       mesh.initSkeleton(rig.skeleton, true, detached ? new Matrix4().makeRotationZ(0.3).setPosition(0.2, 0.1, 0) : undefined);
-      if (detached) mesh.bindMode = DetachedBindMode;
       mesh.setAnimationBake(bake, variant === 'crossfade' || variant === 'blend' || variant === 'half');
       parent.updateMatrixWorld(true);
       const scene = sceneOf(parent);
