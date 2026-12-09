@@ -36,7 +36,7 @@ Classic draw indices share one attribute per geometry, uploaded before every dra
 - three.js declares `vec3 instanceColor`, so the buffer must be float (an unsigned-int buffer is bound with `vertexAttribIPointer`, which does not match a float attribute): IDs are exact up to 2^24 and are converted from the `Uint32Array` prefix at upload, one component per slot.
 - A non-null `instanceColor` defines `USE_INSTANCING_COLOR` and `USE_COLOR` for every InstancedMesh2 program. The shader reads the ID from the attribute, then declares a local `instanceColor` (the instance color, or white) that shadows it, so the stock color chunks apply instance colors.
 - `instanceColor` stops meaning instance colors for code that reads it, and `Object3D.toJSON` serializes it.
-- Would remove the geometry accessor, the geometry dispose listener and the clone/`toJSON` handling. Needs a before/after measurement with shared and per-mesh geometries, groups and moving instances (`classic-draw.ts`).
+- Would remove the hidden geometry attribute, its reference counting and the `instanceMatrix` getter with its `dispose` guard; the inert `instanceColor` left for three.js's dispose listener would become the mesh's attribute, so the guard would move to it. Needs a before/after measurement with shared and per-mesh geometries, groups and moving instances (`classic-draw.ts`).
 
 ## 8. Float64 BVH boxes
 
@@ -186,10 +186,7 @@ Per-instance opacity blends only when the material is transparent ([color](featu
 
 Found by reading the code, never reproduced. Each needs a regression test that fails before it is fixed, or is dropped if the test passes.
 
-- **Geometry clones on classic WebGL**: `GLDrawIndexAttribute.clone()` (`src/renderers/webgl/GLDrawIndices.ts`) returns itself, so a clone of a geometry drawn by an `InstancedMesh2` shares the draw-index attribute. If an ordinary `Mesh` draws the clone and the clone is disposed, three.js deletes the GL buffer the original geometry still uses. Repro: clone the geometry, draw it with a `Mesh`, `clone.dispose()`, draw the `InstancedMesh2` again.
-- **Geometry utilities on classic WebGL**: `toNonIndexed()`, `BufferGeometryUtils.mergeGeometries` and other code that reads `attribute.array` may throw on the `ezim2Id` `GLBufferAttribute` of a geometry drawn by an `InstancedMesh2`. Either document it or keep the attribute out of what these utilities see.
 - **`ArrayCamera` on native WebGPU**: three.js 0.187.0 draws every sub-camera of an `ArrayCamera` with one render object, so selection runs once with the `ArrayCamera` frustum and one draw-index buffer per call depth. Check that a user `ArrayCamera` (not XR) does not cull instances visible only in one sub-camera.
-- **Draw-index buffer leak**: `GLDrawIndexAttributes.restore` creates a new GL buffer on geometry disposal without deleting the old one when three.js never registered the attribute (geometry disposed before its first draw).
 - **Half floats**: `roundToHalf` (`src/utils/halfFloat.ts`) lets `NaN` through its range check (`Math.abs(NaN) > 65504` is false); only reachable from mixer sampling in `SkeletalAnimationBake.addClip`.
 
 ## 30. Array overload for `removeInstances`

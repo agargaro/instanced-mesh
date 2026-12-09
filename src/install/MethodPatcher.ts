@@ -4,22 +4,39 @@ type TargetMethod<T extends object, K extends keyof T> = Extract<T[K], Method>;
 
 export type MethodWrapper<T extends object, K extends keyof T> = (original: TargetMethod<T, K>) => TargetMethod<T, K>;
 
+interface InstalledValue {
+  readonly value?: unknown;
+  readonly get?: () => unknown;
+}
+
 interface PatchEntry {
-  readonly target: Record<PropertyKey, unknown>;
+  readonly target: object;
   readonly key: PropertyKey;
   readonly originalDescriptor: PropertyDescriptor;
-  readonly value: unknown;
+  readonly installed: InstalledValue;
 }
 
 const patches: PatchEntry[] = [];
 const missingKeyDescriptor: PropertyDescriptor = { value: undefined, writable: true, enumerable: false, configurable: true };
 
 export function patchMethod<T extends object, K extends keyof T>(target: T, key: K, createWrapper: MethodWrapper<T, K>): void {
-  install(target, key, createWrapper(getOriginalMethod(target, key)));
+  const value = createWrapper(getOriginalMethod(target, key));
+  const originalDescriptor = getOriginalDescriptor(target, key);
+
+  install(target, key, originalDescriptor, { ...originalDescriptor, value });
 }
 
 export function patchProperty<T extends object, K extends keyof T>(target: T, key: K, value: T[K]): void {
-  install(target, key, value);
+  const originalDescriptor = getOriginalDescriptor(target, key);
+
+  install(target, key, originalDescriptor, { ...originalDescriptor, value });
+}
+
+/** Installs a getter with the enumerability and configurability of the original property. */
+export function patchAccessor<T extends object, K extends keyof T>(target: T, key: K, get: (this: T) => T[K]): void {
+  const originalDescriptor = getOriginalDescriptor(target, key);
+
+  install(target, key, originalDescriptor, { get, enumerable: originalDescriptor.enumerable === true, configurable: originalDescriptor.configurable === true });
 }
 
 /** Keys are redefined, never deleted, to keep object shapes. A failed restoration stays registered for a retry. */
@@ -27,7 +44,7 @@ export function restorePatches(): void {
   for (let i = patches.length - 1; i >= 0; i--) {
     const patch = patches[i];
 
-    if (patch.target[patch.key] === patch.value) {
+    if (isInstalled(patch)) {
       Object.defineProperty(patch.target, patch.key, patch.originalDescriptor);
     }
 
@@ -43,11 +60,23 @@ function getOriginalMethod<T extends object, K extends keyof T>(target: T, key: 
   return original as TargetMethod<T, K>;
 }
 
-function install(target: object, key: PropertyKey, value: unknown): void {
-  const originalDescriptor = findInheritedDescriptor(target, key) ?? missingKeyDescriptor;
+function getOriginalDescriptor(target: object, key: PropertyKey): PropertyDescriptor {
+  return findInheritedDescriptor(target, key) ?? missingKeyDescriptor;
+}
 
-  Object.defineProperty(target, key, { ...originalDescriptor, value });
-  patches.push({ target: target as Record<PropertyKey, unknown>, key, originalDescriptor, value });
+function install(target: object, key: PropertyKey, originalDescriptor: PropertyDescriptor, descriptor: PropertyDescriptor): void {
+  Object.defineProperty(target, key, descriptor);
+  patches.push({ target, key, originalDescriptor, installed: descriptor });
+}
+
+function isInstalled(patch: PatchEntry): boolean {
+  const current = Object.getOwnPropertyDescriptor(patch.target, patch.key) as InstalledValue | undefined;
+
+  if (current === undefined) return false;
+
+  const installed = patch.installed;
+
+  return installed.get === undefined ? current.value === installed.value : current.get === installed.get;
 }
 
 function findInheritedDescriptor(target: object, key: PropertyKey): PropertyDescriptor | null {

@@ -30,6 +30,8 @@ it.each(['classic', 'fallback'])('submits partial attributes and initial texture
   buffer.version++;
   buffer.prepare(1);
   const adapter = buffer.adapter as AttributeDrawIndices;
+  // InstancedMesh2 has three.js register its hidden classic draw indices through `instanceMatrix`: this plain mesh exposes them instead.
+  if (mode === 'classic') Object.defineProperty(geometry.attributes, drawIdAttributeName, { enumerable: true });
   const material = mode === 'classic'
     ? new ShaderMaterial({
         vertexShader: `in uint ${drawIdAttributeName}; varying float value; void main() { value = float(${drawIdAttributeName}); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -89,12 +91,12 @@ it.each(['classic', 'fallback'])('submits partial attributes and initial texture
     expect(await draw()).toEqual([255, 0, 0, 255]);
   } finally {
     vi.restoreAllMocks();
+    buffer.adapter.dispose();
     geometry.dispose();
     source.dispose();
     material.dispose();
     textureMaterial?.dispose();
     target.dispose();
-    buffer.adapter.dispose();
     textureBuffer.adapter.dispose();
     uninstallInstancedRenderer();
     await renderer.dispose();

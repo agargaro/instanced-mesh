@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Material } from 'three';
 import {
-  AmbientLight, BufferGeometry, Color, DirectionalLight, DoubleSide, GLSL3, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshDistanceMaterial,
-  MeshLambertMaterial, MeshMatcapMaterial, MeshNormalMaterial, MeshPhongMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MeshToonMaterial, PlaneGeometry, PointLight,
-  RawShaderMaterial, RGBADepthPacking, ShaderMaterial, SpotLight
+  AmbientLight, BufferGeometry, Color, DirectionalLight, DoubleSide, GLSL3, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial,
+  MeshDistanceMaterial, MeshLambertMaterial, MeshMatcapMaterial, MeshNormalMaterial, MeshPhongMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MeshToonMaterial,
+  PlaneGeometry, PointLight, RawShaderMaterial, RGBADepthPacking, ShaderMaterial, SpotLight
 } from 'three';
-import { InstancedMesh2 } from '../../src/index.js';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { InstancedMesh2, uninstallInstancedRenderer } from '../../src/index.js';
 import type { GLDrawIndices } from '../../src/renderers/webgl/GLDrawIndices.js';
 import { drawIdAttributeName } from '../../src/renderers/webgl/GLDrawIndices.js';
 import { sceneOf, withClassicRenderer } from './classic-probe.js';
@@ -567,7 +569,7 @@ describe('classic WebGLRenderer draws', () => {
         large.dispose();
         expect(harness.mismatches(harness.render(scene), reference(harness, large, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
         const clone = large.clone();
-        expect(clone.getAttribute(drawIdAttributeName)).toBe(large.getAttribute(drawIdAttributeName));
+        expect(clone.getAttribute(drawIdAttributeName)).toBeUndefined();
         expect(new BufferGeometry().copy(large).toJSON().data?.attributes).not.toHaveProperty(drawIdAttributeName);
         const json = mesh.toJSON();
         expect(json.object).toHaveProperty('type', 'InstancedMesh2');
@@ -689,7 +691,102 @@ describe('classic WebGLRenderer draws', () => {
     expect(InstancedMesh2.prototype.onBeforeRender).toBe(onBeforeRender);
     expect(InstancedMesh2.prototype.onAfterShadow).toBe(onAfterShadow);
     expect(Reflect.get(InstancedMesh2.prototype, 'isInstancedMesh')).toBeUndefined();
-    expect(Reflect.get(InstancedMesh2.prototype, 'instanceMatrix')).toBeUndefined();
+    const inert = Reflect.get(InstancedMesh2.prototype, 'instanceMatrix') as InstancedBufferAttribute;
+    expect(inert.isInstancedBufferAttribute).toBe(true);
+    expect(inert.array).toHaveLength(0);
+    expect(Reflect.get(InstancedMesh2.prototype, 'instanceColor')).toBeNull();
+  });
+
+  it('disposes a drawn mesh after uninstall, through the dispose listener three.js keeps on it', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0.5]);
+      try {
+        expect(harness.mismatches(harness.render(sceneOf(mesh)), reference(harness, geometry, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        uninstallInstancedRenderer();
+        expect(() => {
+          mesh.dispose();
+        }).not.toThrow();
+        expect(harness.gl.getError()).toBe(harness.gl.NO_ERROR);
+      } finally {
+        geometry.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('keeps draw indices out of geometry enumeration, copies, utilities and exporters', async () => {
+    await withClassicRenderer(async (harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const undrawn = geometry.clone();
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0.5]);
+      const scene = sceneOf(mesh);
+      const expected = reference(harness, undrawn, [[-0.5, 0xffffff], [0.5, 0xffffff]]);
+      try {
+        expect(harness.mismatches(harness.render(scene), expected)).toBe(0);
+        const names: string[] = [];
+        for (const name in geometry.attributes) names.push(name);
+        expect(names).toEqual(Object.keys(undrawn.attributes));
+        expect(Object.keys(geometry.attributes)).toEqual(Object.keys(undrawn.attributes));
+        expect(geometry.getAttribute(drawIdAttributeName)).toBe((mesh._indexBuffer.adapter as GLDrawIndices).attribute);
+        expect(geometry.toNonIndexed().toJSON().data).toEqual(undrawn.toNonIndexed().toJSON().data);
+        const merged = mergeGeometries([geometry, undrawn]) as BufferGeometry | null;
+        expect(merged?.toJSON().data).toEqual(mergeGeometries([undrawn, undrawn]).toJSON().data);
+        const exported = await new GLTFExporter().parseAsync(new Mesh(geometry, material)) as { meshes: Array<{ primitives: Array<{ attributes: object }> }> };
+        expect(Object.keys(exported.meshes[0].primitives[0].attributes)).toEqual(['POSITION', 'NORMAL', 'TEXCOORD_0']);
+        expect(harness.mismatches(harness.render(scene), expected)).toBe(0);
+      } finally {
+        disposeMesh(mesh);
+        geometry.dispose();
+        undrawn.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('gives geometry clones no draw indices, so a disposed clone leaves the mesh drawing new selections', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0.5]);
+      const scene = sceneOf(mesh);
+      try {
+        expect(harness.mismatches(harness.render(scene), reference(harness, geometry, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        const clone = geometry.clone();
+        expect(clone.getAttribute(drawIdAttributeName)).toBeUndefined();
+        harness.render(sceneOf(ordinaryMesh(clone, material, 0)));
+        clone.dispose();
+        mesh.setVisibilityAt(0, false);
+        expect(harness.mismatches(harness.render(scene), reference(harness, geometry, [[0.5, 0xffffff]]))).toBe(0);
+      } finally {
+        disposeMesh(mesh);
+        geometry.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('keeps the draw indices of a geometry shared with a disposed mesh, which draws again', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const disposed = instancedMesh(geometry, material, [-0.5]);
+      const kept = instancedMesh(geometry, material, [0.5]);
+      try {
+        expect(harness.mismatches(harness.render(sceneOf(disposed, kept)), reference(harness, geometry, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        disposed.dispose();
+        kept.addInstances(1, (instance) => instance.position.set(0, 0, 0));
+        expect(harness.mismatches(harness.render(sceneOf(kept)), reference(harness, geometry, [[0, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        expect(harness.mismatches(harness.render(sceneOf(disposed, kept)), reference(harness, geometry, [[-0.5, 0xffffff], [0, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+      } finally {
+        disposeMesh(disposed);
+        disposeMesh(kept);
+        geometry.dispose();
+        material.dispose();
+      }
+    });
   });
 
   it('switches program variants of a material shared with an ordinary mesh when the output color space changes', async () => {

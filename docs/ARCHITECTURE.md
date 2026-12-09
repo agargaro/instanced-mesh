@@ -51,7 +51,7 @@ One active renderer per loaded library module:
 
 ### Method patching
 
-- Wrappers are installed directly, with no intermediate dispatch, as own data properties with the attributes of the original. Patching the same key again chains wrappers.
+- Wrappers are installed directly, with no intermediate dispatch, as own data properties with the attributes of the original. Patching the same key again chains wrappers. A patched getter (`patchAccessor`) keeps the enumerability and configurability of the original.
 - Restoration runs in reverse order and redefines keys instead of deleting them (deleting degrades object shapes). A key replaced by someone else after patching keeps the replacement; wrappers captured by third parties keep running after uninstall.
 - Patches have no import side effects.
 
@@ -143,7 +143,10 @@ Each mesh owns an adapter from the context; native WebGPU and the fallback share
 
 ## 6. Classic WebGL
 
-Preparation sets on the `InstancedMesh2` prototype (restored on uninstall; instances get no own properties) `isInstancedMesh = true`, so three.js draws `count` instances with one vertex array object per mesh; a shared empty `instanceMatrix`, required by three.js but never bound because the shader shadows it; `instanceColor` and `morphTexture` set to `null`. The flag would make `Object3D.toJSON` write an `InstancedMesh`, so the installation also wraps `toJSON` of the mesh and of `BufferGeometry` ([serialization](features/serialization.md#renderer-independence)). After uninstall a draw of an old mesh throws.
+Preparation sets on the `InstancedMesh2` prototype (restored on uninstall; instances get no own properties) `isInstancedMesh = true`, so three.js draws `count` instances with one vertex array object per mesh; an `instanceMatrix` getter that returns the draw-index attribute of the mesh ([draw indices](#draw-indices)), never bound as a matrix because the shader shadows `instanceMatrix`; `morphTexture` set to `null`. The flag would make `Object3D.toJSON` write an `InstancedMesh`, so the installation also wraps `toJSON` of the mesh ([serialization](features/serialization.md#renderer-independence)). After uninstall a draw of an old mesh throws.
+
+- three.js deletes the buffer of `instanceMatrix` when an instanced mesh dispatches `dispose`. The installation wraps `InstancedMesh2.prototype.dispose` so that `instanceMatrix` returns an empty placeholder while any mesh is disposed (LOD levels included), and the shared draw indices survive.
+- The first preparation also defines an inert `instanceMatrix` (the empty placeholder) and `instanceColor = null` on the prototype, which uninstall leaves in place: three.js keeps its `dispose` listener on every mesh it drew and reads both fields when the mesh is disposed after uninstall.
 
 ### Draws
 
@@ -152,8 +155,9 @@ Preparation sets on the `InstancedMesh2` prototype (restored on uninstall; insta
 
 ### Draw indices
 
-- One shared, reference-counted `GLBufferAttribute` per geometry carries the draw indices of every `InstancedMesh2` drawing it. three.js uploads geometry attributes once per frame, before the draw hooks, so each draw uploads its prefix with `bufferSubData` right before drawing; meshes sharing a geometry therefore upload on every draw.
-- Growth reallocates the same buffer object, so vertex array objects stay valid. Clones share the attribute until a mesh attaches its own; serialization omits it (`BufferGeometry.toJSON` would throw on a `GLBufferAttribute`).
+- One shared, reference-counted `GLBufferAttribute` per geometry carries the draw indices of every `InstancedMesh2` drawing it. three.js registers objects once per frame, before the draw hooks, so each draw uploads its prefix with `bufferSubData` right before drawing; meshes sharing a geometry therefore upload on every draw.
+- The attribute is a non-enumerable property `ezim2Id` of `geometry.attributes`. three.js 0.187.0 binds program attributes by name (`WebGLBindingStates`), but registers buffers only for the attributes it enumerates and for `instanceMatrix`/`instanceColor` of instanced meshes (`WebGLObjects`): it registers ours through the `instanceMatrix` getter. Everything that enumerates attributes never sees it: `BufferGeometry` copies, clones and JSON, geometry disposal (which therefore keeps the buffer object), `toNonIndexed`, `BufferGeometryUtils`, exporters and application code.
+- Growth reallocates the same buffer object, so vertex array objects stay valid.
 - References count every mesh drawing the geometry, disposed ones included; the attribute leaves the geometry with the last one (a geometry change, or a removed LOD level, which is detached since it is never drawn again). Disposal only empties the storage of the same buffer object when no active mesh is left: an attribute added in a draw hook would miss the registration of that frame, so a disposed mesh drawn again reuses the registered one and grows its storage.
 
 ### Draw scope

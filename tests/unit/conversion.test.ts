@@ -7,6 +7,7 @@ import type { BufferGeometry, Material, Object3D } from 'three';
 import { createInstancedMesh2From, InstancedMesh2 } from '../../src/index.js';
 import { getRendererContext } from '../../src/install/ActiveInstallation.js';
 import { uninstallInstancedRenderer } from '../../src/install/Installation.js';
+import type { GLDrawIndices } from '../../src/renderers/webgl/GLDrawIndices.js';
 import { setupBufferContext } from '../helpers/setupBufferContext.js';
 import { matrixItemSize, toRows } from '../helpers/affineRows.js';
 
@@ -286,7 +287,8 @@ describe('createInstancedMesh2From', () => {
   it('accepts the library draw-index attribute of a geometry already drawn by an InstancedMesh2', () => {
     const shared = geometry();
     const drawn = new InstancedMesh2(shared, material());
-    expect(Object.keys(shared.attributes)).toContain('ezim2Id');
+    expect(shared.getAttribute('ezim2Id')).toBe((drawn._indexBuffer.adapter as GLDrawIndices).attribute);
+    expect(Object.keys(shared.attributes)).not.toContain('ezim2Id');
     const result = createInstancedMesh2From(new Mesh(shared, drawn.material));
     expect(result.geometry).toBe(shared);
   });
