@@ -171,15 +171,20 @@ describe('minimal mesh composition (CPU contracts, no GPU certification)', () =>
       expect(placeholder.isInstancedBufferAttribute).toBe(true);
       expect(placeholder.array).toHaveLength(0);
 
+      // Only the mesh being disposed hides its draw indices: others drawn meanwhile keep theirs.
+      const other = new InstancedMesh2(geometry, material);
       const seen: unknown[] = [];
       const record = (event: { target: object }): void => {
-        seen.push(Reflect.get(event.target, 'instanceMatrix'));
+        seen.push(Reflect.get(event.target, 'instanceMatrix'), Reflect.get(other, 'instanceMatrix'));
       };
       mesh.addEventListener('dispose', record);
       level.addEventListener('dispose', record);
       mesh.dispose();
-      expect(seen).toEqual([placeholder, placeholder]);
+      expect(seen).toEqual([placeholder, drawIndices, placeholder, drawIndices]);
       expect(Reflect.get(mesh, 'instanceMatrix')).toBe(drawIndices);
+      expect(Reflect.get(level, 'instanceMatrix')).toBe(Reflect.get(level._indexBuffer.adapter, 'attribute'));
+      nodeMesh.dispose();
+      expect(Object.keys(nodeMesh._indexBuffer.adapter)).not.toContain('disposing');
 
       uninstallInstancedRenderer();
       expect(Reflect.get(mesh, 'instanceMatrix')).toBe(placeholder);

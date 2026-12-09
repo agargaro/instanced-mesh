@@ -68,7 +68,7 @@ GPU (`tests/browser/dispose-*.ts`, on WebGLRenderer, the fallback and native Web
 - `shared`: two meshes share a geometry; the remaining one keeps drawing; after its own disposal the classic draw-index buffer holds 0 bytes, and 8 again after the geometry is disposed and the mesh drawn.
 - `shadows`: a sorted transparent shadow caster draws the same image in a new frame after disposal.
 - Each scenario checks the exact `renderer.info.memory` counters released per backend (data textures, fallback draw-index attributes, WebGPU storage buffers per call depth).
-- Classic WebGL (`tests/browser/classic-webgl.test.ts`): a drawn mesh disposed after uninstall does not throw; a mesh sharing its geometry with a disposed one draws a new selection, and the disposed one draws again.
+- Classic WebGL (`tests/browser/classic-webgl.test.ts`): a drawn mesh disposed after uninstall does not throw; a mesh sharing its geometry with a disposed one draws a new selection, and the disposed one draws again; a mesh first drawn by a render inside another mesh's `dispose` listener draws then and in later frames; a mesh whose `dispose` listener threw draws on a new geometry.
 
 Skinning resources (captured poses, bake records, bind matrices) are covered by the CPU tests only.
 

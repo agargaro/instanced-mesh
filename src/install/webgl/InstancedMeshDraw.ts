@@ -1,7 +1,7 @@
 import type { DataTexture, GLBufferAttribute } from 'three';
 import { InstancedBufferAttribute } from 'three';
-import type { DrawIndexAttributeFlags } from '../../core/DrawIndexBuffer.js';
 import { InstancedMesh2 } from '../../core/InstancedMesh2.js';
+import type { DrawIndexAttributeFlags } from '../../renderers/webgl/GLDrawIndices.js';
 import { patchAccessor, patchMethod, patchProperty } from '../MethodPatcher.js';
 
 type InstanceMatrix = InstancedBufferAttribute | GLBufferAttribute;
@@ -15,18 +15,13 @@ interface InstancedMeshDrawFields {
 
 interface DrawIndexSource {
   readonly attribute?: GLBufferAttribute & DrawIndexAttributeFlags;
+  disposing?: boolean;
 }
 
 /** Never bound: the instancing shader shadows `instanceMatrix` with a local. */
 const instanceMatrixPlaceholder = new InstancedBufferAttribute(new Float32Array(0), 16);
-let disposeDepth = 0;
 
-/**
- * Makes three.js draw `InstancedMesh2` as an instanced mesh; the draw hooks are class methods that delegate to the adapter.
- * three.js registers the draw-index attribute through `instanceMatrix` and deletes `instanceMatrix` when a mesh is disposed,
- * so during `dispose` it resolves to the placeholder. The inert fields of the first preparation stay after uninstall for the
- * dispose listener three.js keeps on the meshes it drew.
- */
+/** Makes three.js draw `InstancedMesh2` as an instanced mesh; the draw hooks are class methods that delegate to the adapter. */
 export function patchInstancedMeshDraw(): void {
   const prototype = InstancedMesh2.prototype as unknown as InstancedMeshDrawFields;
 
@@ -38,21 +33,35 @@ export function patchInstancedMeshDraw(): void {
   patchProperty(prototype, 'isInstancedMesh', true);
   patchAccessor(prototype, 'instanceMatrix', getInstanceMatrix);
   patchProperty(prototype, 'morphTexture', null);
-  patchMethod(InstancedMesh2.prototype, 'dispose', (original) => function (this: InstancedMesh2): void {
-    disposeDepth++;
+  patchMethod(InstancedMesh2.prototype, 'dispose', wrapDispose);
+}
+
+function wrapDispose(original: () => void): () => void {
+  return function (this: InstancedMesh2): void {
+    const indices = this._indexBuffer.adapter as DrawIndexSource;
+
+    if (indices.attribute?.isDrawIndexAttribute !== true) {
+      original.call(this);
+      return;
+    }
+
+    const disposing = indices.disposing === true;
+
+    indices.disposing = true;
 
     try {
       original.call(this);
     } finally {
-      disposeDepth--;
+      indices.disposing = disposing;
     }
-  });
+  };
 }
 
 function getInstanceMatrix(this: InstancedMeshDrawFields): InstanceMatrix {
-  const attribute = ((this as unknown as InstancedMesh2)._indexBuffer.adapter as DrawIndexSource).attribute;
+  const indices = (this as unknown as InstancedMesh2)._indexBuffer.adapter as DrawIndexSource;
+  const attribute = indices.attribute;
 
-  if (disposeDepth !== 0 || attribute?.isDrawIndexAttribute !== true) return instanceMatrixPlaceholder;
+  if (attribute?.isDrawIndexAttribute !== true || indices.disposing === true) return instanceMatrixPlaceholder;
 
   return attribute;
 }

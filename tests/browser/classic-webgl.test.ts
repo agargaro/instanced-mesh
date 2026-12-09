@@ -789,6 +789,60 @@ describe('classic WebGLRenderer draws', () => {
     });
   });
 
+  it('draws a mesh first drawn by a render inside the dispose listener of another mesh, then and in later frames', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const freshGeometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const disposed = instancedMesh(geometry, material, [-0.5]);
+      const fresh = instancedMesh(freshGeometry, material, [0.5]);
+      const expected = reference(harness, freshGeometry, [[0.5, 0xffffff]]);
+      const nested: Uint8Array[] = [];
+      try {
+        harness.render(sceneOf(disposed));
+        disposed.addEventListener('dispose', () => {
+          nested.push(harness.render(sceneOf(fresh)));
+        });
+        disposed.dispose();
+        expect(nested).toHaveLength(1);
+        expect(harness.mismatches(nested[0], expected)).toBe(0);
+        expect(harness.mismatches(harness.render(sceneOf(fresh)), expected)).toBe(0);
+      } finally {
+        disposeMesh(fresh);
+        geometry.dispose();
+        freshGeometry.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('draws a mesh on a new geometry after one of its dispose listeners threw', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const nextGeometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0.5]);
+      const fail = (): void => {
+        throw new Error('listener');
+      };
+      try {
+        harness.render(sceneOf(mesh));
+        mesh.addEventListener('dispose', fail);
+        expect(() => {
+          mesh.dispose();
+        }).toThrow('listener');
+        mesh.removeEventListener('dispose', fail);
+        mesh.geometry = nextGeometry;
+        expect(harness.mismatches(harness.render(sceneOf(mesh)), reference(harness, nextGeometry, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+      } finally {
+        disposeMesh(mesh);
+        geometry.dispose();
+        nextGeometry.dispose();
+        material.dispose();
+      }
+    });
+  });
+
   it('switches program variants of a material shared with an ordinary mesh when the output color space changes', async () => {
     await withClassicRenderer((harness) => {
       const geometry = new PlaneGeometry(0.25, 0.25);

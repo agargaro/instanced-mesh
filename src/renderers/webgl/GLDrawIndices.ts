@@ -1,7 +1,7 @@
 import type { BufferGeometry, Mesh } from 'three';
 import { GLBufferAttribute } from 'three';
 import type { Node } from 'three/webgpu';
-import type { DrawIndexAttributeFlags, DrawIndexBuffer, DrawIndexAdapter } from '../../core/DrawIndexBuffer.js';
+import type { DrawIndexBuffer, DrawIndexAdapter } from '../../core/DrawIndexBuffer.js';
 
 /** @internal */
 export interface GLDrawIndexAttributeJSON {
@@ -9,6 +9,10 @@ export interface GLDrawIndexAttributeJSON {
   type: string;
   array: number[];
   normalized: boolean;
+}
+
+export interface DrawIndexAttributeFlags {
+  readonly isDrawIndexAttribute?: boolean;
 }
 
 /** @internal Geometry attribute holding the stable ID of each draw slot, read by the classic instancing shader. */
@@ -50,10 +54,7 @@ export class GLDrawIndexAttributes {
     this._gl = gl;
   }
 
-  /**
-   * Registers a mesh drawing `geometry`; an active mesh needs storage for `length` indices. The attribute is a non-enumerable
-   * property of `geometry.attributes`: three.js binds it by name, while copies, JSON, geometry disposal and utilities never see it.
-   */
+  /** Registers a mesh drawing `geometry`; an active mesh needs storage for `length` indices. */
   public acquire(geometry: BufferGeometry, length: number, active: boolean): GLDrawIndexAttribute {
     let attribute = this._attributes.get(geometry);
     if (attribute === undefined) {
@@ -155,6 +156,8 @@ export class GLDrawIndices implements DrawIndexAdapter {
   private _attribute: GLDrawIndexAttribute;
   private _active = true;
   private _registered = true;
+  /** Set while the mesh is disposed: its `instanceMatrix` then hides the shared attribute from three.js. */
+  public disposing = false;
 
   public constructor(buffer: DrawIndexBuffer, owner: Mesh, attributes: GLDrawIndexAttributes) {
     const geometry = owner.geometry;

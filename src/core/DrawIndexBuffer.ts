@@ -3,10 +3,6 @@ import type { Mesh } from 'three';
 import { getRendererContext } from '../install/ActiveInstallation.js';
 import type { Node } from 'three/webgpu';
 
-export interface DrawIndexAttributeFlags {
-  readonly isDrawIndexAttribute?: boolean;
-}
-
 export interface DrawIndexAdapter {
   resize(): void;
   prepare(count: number, reversed: boolean): void;
