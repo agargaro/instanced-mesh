@@ -1,6 +1,16 @@
 import { loopPingPongCode, loopRepeatCode } from '../../utils/animationRecords.js';
 
-/** @internal GLSL function `name` returning the first texels of the two nearest frames of a playback row at `clock` and the weight of the second. */
+/** A row held at its last frame shows only the second frame: it becomes the first, with weight 0. */
+const heldFrame = `
+  if ( weight >= 1.0 ) {
+    first = second;
+    weight = 0.0;
+  }`;
+
+/**
+ * @internal GLSL function `name` returning the first texels of the two nearest frames of a playback row at `clock` and the weight of the
+ * second, 0 when only the first frame shows.
+ */
 export function playbackDeclaration(name: string, parameters: string, texels: string, texelsInt: string, interpolate: boolean): string {
   const frame = interpolate ? 'min( floor( position ), last - 1.0 )' : 'min( floor( position + 0.5 ), last )';
   const second = interpolate ? `first + ${texelsInt}` : 'first';
@@ -18,7 +28,7 @@ export function playbackDeclaration(name: string, parameters: string, texels: st
   baked = code >= 0.0;
   first = int( ( ( code - loop ) * 0.25 + frame ) * ${texels} );
   second = ${second};
-  weight = ${weight};
+  weight = ${weight};${interpolate ? heldFrame : ''}
 }
 `;
 }

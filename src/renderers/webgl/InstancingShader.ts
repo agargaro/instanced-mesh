@@ -128,16 +128,22 @@ const frameRowDeclaration = `vec4 ezim2FrameRow( int texel ) {
   return texelFetch( ${framesUniformName}, ivec2( texel & ${String(bakeTextureWidth - 1)}, texel >> ${String(bakeTextureShift)} ), 0 );
 }
 `;
-/** Sums of the second frame, declared only when frames are interpolated. */
-const secondFrameSums = `
-  vec4 b0 = vec4( 0.0 );
-  vec4 b1 = vec4( 0.0 );
-  vec4 b2 = vec4( 0.0 );`;
-const interpolatedResult = `
-  ezim2Skin0 += ( a0 * ( 1.0 - weight ) + b0 * weight ) * scale;
-  ezim2Skin1 += ( a1 * ( 1.0 - weight ) + b1 * weight ) * scale;
-  ezim2Skin2 += ( a2 * ( 1.0 - weight ) + b2 * weight ) * scale;`;
-const nearestResult = `
+const firstFrameSums = `
+  int o;
+  vec4 a0 = vec4( 0.0 );
+  vec4 a1 = vec4( 0.0 );
+  vec4 a2 = vec4( 0.0 );`;
+/** The second frame is read only while its weight is above 0. */
+const secondFrame = `
+  if ( weight > 0.0 ) {
+    vec4 b0 = vec4( 0.0 );
+    vec4 b1 = vec4( 0.0 );
+    vec4 b2 = vec4( 0.0 );$READS
+    a0 = a0 * ( 1.0 - weight ) + b0 * weight;
+    a1 = a1 * ( 1.0 - weight ) + b1 * weight;
+    a2 = a2 * ( 1.0 - weight ) + b2 * weight;
+  }`;
+const frameResult = `
   ezim2Skin0 += a0 * scale;
   ezim2Skin1 += a1 * scale;
   ezim2Skin2 += a2 * scale;`;
@@ -146,10 +152,7 @@ const fadeSum = `
   if ( ezim2Fade < 1.0 ) {
     ezim2Accumulate( ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight, 1.0 - ezim2Fade );
   }`;
-/**
- * With nested fades, the faded-out weight is shared by the previous row and, while the inner fade weight is below 1, the oldest row:
- * one loop accumulates both, so the shader holds no third copy of the accumulation.
- */
+/** With nested fades, one loop adds the previous row and, while the inner fade weight is below 1, the oldest row. */
 const nestedFadeSum = `
   if ( ezim2Fade < 1.0 ) {
     float ezim2Faded = 1.0 - ezim2Fade;
@@ -209,42 +212,34 @@ ${fade ? fadeGlobals : ''}${fade && !nested ? fromGlobals : ''}${playback}${fram
 
 function accumulateDeclaration(influences: number, interpolate: boolean): string {
   let pose = '';
-  let frames = '';
+  let first = '';
+  let second = '';
 
   for (let i = 0; i < influences; i++) {
     const component = influenceComponents[i];
 
     pose += `
     ezim2AddBone( skinIndex.${component}, skinWeight.${component} * scale );`;
-    frames += frameInfluence(component, interpolate);
+    first += frameInfluence(component, 'a', 'first', '');
+    second += frameInfluence(component, 'b', 'second', '  ');
   }
 
   return `void ezim2Accumulate( bool baked, int first, int second, float weight, float scale ) {
   if ( ! baked ) {${pose}
     return;
-  }
-  int o;
-  vec4 a0 = vec4( 0.0 );
-  vec4 a1 = vec4( 0.0 );
-  vec4 a2 = vec4( 0.0 );${interpolate ? secondFrameSums : ''}${frames}${interpolate ? interpolatedResult : nearestResult}
+  }${firstFrameSums}${first}${interpolate ? secondFrame.replace('$READS', second) : ''}${frameResult}
 }
 `;
 }
 
-function frameInfluence(component: string, interpolate: boolean): string {
+function frameInfluence(component: string, sum: string, frame: string, indent: string): string {
   const weight = `skinWeight.${component}`;
-  const first = `
-  o = int( skinIndex.${component} ) * 3;
-  a0 += ezim2FrameRow( first + o ) * ${weight};
-  a1 += ezim2FrameRow( first + o + 1 ) * ${weight};
-  a2 += ezim2FrameRow( first + o + 2 ) * ${weight};`;
 
-  if (!interpolate) return first;
-
-  return `${first}
-  b0 += ezim2FrameRow( second + o ) * ${weight};
-  b1 += ezim2FrameRow( second + o + 1 ) * ${weight};
-  b2 += ezim2FrameRow( second + o + 2 ) * ${weight};`;
+  return `
+${indent}  o = int( skinIndex.${component} ) * 3;
+${indent}  ${sum}0 += ezim2FrameRow( ${frame} + o ) * ${weight};
+${indent}  ${sum}1 += ezim2FrameRow( ${frame} + o + 1 ) * ${weight};
+${indent}  ${sum}2 += ezim2FrameRow( ${frame} + o + 2 ) * ${weight};`;
 }
 
 function prepareMorphChunks(vertexShader: string): string {

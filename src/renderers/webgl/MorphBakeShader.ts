@@ -15,6 +15,14 @@ export const morphRecordsUniformName = 'ezim2MorphRecords';
 /** @internal Texel 0: clock and texels per frame of the drawn geometry. */
 export const morphConstantsUniformName = 'ezim2MorphConstants';
 
+interface AttributeRows {
+  readonly first: string;
+  readonly second: string;
+  readonly sum: string;
+}
+
+const noAttributeRows: AttributeRows = { first: '', second: '', sum: '' };
+
 interface BakedChunk {
   readonly include: string;
   readonly define: string;
@@ -106,15 +114,16 @@ const rowTemplate = `void ezim2MorphRow( vec4 row, float clock, float frameTexel
     return;
   }
   int vertexTexel = gl_VertexID * $STRIDE;
-  vec4 position = ezim2MorphRead( first, second, weight, vertexTexel );
+  vec4 position = ezim2MorphFrame( first + vertexTexel );$FIRST$SECOND
   morphTargetBaseInfluence += $BASE * rowWeight;
   ezim2MorphPosition += position.xyz * rowWeight;$SUMS
 }
 `;
-const normalSum = `
-  ezim2MorphNormal += ezim2MorphRead( first, second, weight, vertexTexel + 1 ).xyz * rowWeight;`;
-const colorSum = `
-  ezim2MorphColor += ezim2MorphRead( first, second, weight, vertexTexel + $COLOR_SLOT ) * rowWeight;`;
+/** The second frame is read only while its weight is above 0. */
+const secondFrame = `
+  if ( weight > 0.0 ) {
+    position = mix( position, ezim2MorphFrame( second + vertexTexel ), weight );$READS
+  }`;
 const noCapturedWeightsMain = `
   morphTargetBaseInfluence += ezim2MorphCaptured;`;
 const capturedWeightsMain = `
@@ -171,28 +180,30 @@ export function bakedMorphDeclarations(bake: MorphBakeUniforms): string {
   return `${bakedGlobals}#ifdef USE_MORPHTARGETS
 float morphTargetInfluences[ MORPHTARGETS_COUNT ];
 float morphTargetBaseInfluence;
-${playback}${frameDeclaration}${readDeclaration(bake.interpolateFrames)}${rowDeclaration(bake)}#endif
-`;
-}
-
-function readDeclaration(interpolate: boolean): string {
-  const value = interpolate
-    ? 'mix( ezim2MorphFrame( first + texel ), ezim2MorphFrame( second + texel ), weight )'
-    : 'ezim2MorphFrame( first + texel )';
-
-  return `vec4 ezim2MorphRead( int first, int second, float weight, int texel ) {
-  return ${value};
-}
+${playback}${frameDeclaration}${rowDeclaration(bake)}#endif
 `;
 }
 
 function rowDeclaration(bake: MorphBakeUniforms): string {
   const stride = 1 + (bake.normals ? 1 : 0) + (bake.colors ? 1 : 0);
-  const normal = bake.normals ? normalSum : '';
-  const color = bake.colors ? colorSum.replace('$COLOR_SLOT', String(stride - 1)) : '';
+  const normal = bake.normals ? attributeRows('normal', 1, 'ezim2MorphNormal += normal.xyz * rowWeight;') : noAttributeRows;
+  const color = bake.colors ? attributeRows('color', stride - 1, 'ezim2MorphColor += color * rowWeight;') : noAttributeRows;
+  const second = bake.interpolateFrames ? secondFrame.replace('$READS', normal.second + color.second) : '';
 
-  return rowTemplate.replace('$STRIDE', String(stride)).replace('$BASE', bake.relative ? '1.0' : '( 1.0 - position.w )')
-    .replace('$SUMS', normal + color);
+  return rowTemplate.replace('$STRIDE', String(stride)).replace('$FIRST', normal.first + color.first).replace('$SECOND', second)
+    .replace('$BASE', bake.relative ? '1.0' : '( 1.0 - position.w )').replace('$SUMS', normal.sum + color.sum);
+}
+
+/** Reads of attribute `name` at `slot` in the first and the second frame, and its sum weighted by the row. */
+function attributeRows(name: string, slot: number, sum: string): AttributeRows {
+  return {
+    first: `
+  vec4 ${name} = ezim2MorphFrame( first + vertexTexel + ${String(slot)} );`,
+    second: `
+    ${name} = mix( ${name}, ezim2MorphFrame( second + vertexTexel + ${String(slot)} ), weight );`,
+    sum: `
+  ${sum}`
+  };
 }
 
 function bakedMorphInstance(morph: MorphUniforms | null, bake: MorphBakeUniforms): string {
