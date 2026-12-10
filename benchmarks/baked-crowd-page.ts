@@ -4,8 +4,18 @@ import type { MonsterCrowd } from './baked-crowd/crowd.js';
 
 export type CrowdBackend = 'webgl' | 'fallback' | 'webgpu';
 
-/** Fixed views of the baked crowd: `near` looks at the stage from close range, `overview` frames the whole arena from above. */
-export type CrowdView = 'near' | 'overview';
+/**
+ * Fixed views of the baked crowd: `near` looks at the stage from close range, `overview` frames the whole arena from above, `away`
+ * stands where `overview` does but looks away from the arena, with per-instance culling off and no shadows: every instance is skinned
+ * and then clipped, so the frame costs vertex work without fragments.
+ */
+export type CrowdView = 'near' | 'overview' | 'away';
+
+/**
+ * Playback of the crowd: `live` lets monsters change clips with short fades, `two` and `three` hold every monster in a blend of two
+ * or three clips (the third through a nested fade) for the whole run.
+ */
+export type CrowdBlend = 'live' | 'two' | 'three';
 
 export interface CrowdOptions {
   backend: CrowdBackend;
@@ -20,6 +30,9 @@ export interface CrowdOptions {
   sourceRoot: string;
   /** Precision of the baked frames; sources without it ignore it. */
   precision: 'full' | 'half';
+  /** Crossfade level of every baked mesh. */
+  crossFade: 0 | 1 | 2;
+  blend: CrowdBlend;
 }
 
 export interface Range {
@@ -51,7 +64,7 @@ export interface CrowdReport {
 
 interface CrowdModule {
   createMonsterCrowd(
-    renderer: WebGLRenderer | WebGPURenderer, count: number, seed?: number, backend?: string, precision?: 'full' | 'half'
+    renderer: WebGLRenderer | WebGPURenderer, count: number, seed?: number, backend?: string, precision?: 'full' | 'half', crossFade?: 0 | 1 | 2
   ): Promise<MonsterCrowd>;
   prepareCrowdRenderer(crowd: MonsterCrowd, renderer: WebGLRenderer | WebGPURenderer, backend: string): void;
 }
@@ -62,7 +75,49 @@ interface InstallModule {
 }
 
 const DELTA = 1 / 60;
-const VIEWS: readonly CrowdView[] = ['near', 'overview'];
+const VIEWS: readonly CrowdView[] = ['near', 'overview', 'away'];
+/** Values of a playback record per crossfade level. */
+const RECORD_SIZES = [4, 12, 16];
+/** Offset in a record of the fade row: outer fade rate and phase, then inner fade rate and phase. */
+const FADE_ROW = 8;
+
+interface RecordsState {
+  animationTime: number;
+  _instanceIdEnd: number;
+  _animationBuffer: { array: Float32Array; itemSize: number } | null;
+}
+
+/**
+ * Checks that every mesh has the records of the requested crossfade level (a source that ignores the level fails here) and, with a
+ * held blend, that every instance shows it: with `three`, the outer and the inner fade weights are both strictly between 0 and 1, so
+ * the shader reads three clips; with `two`, only the outer one is.
+ */
+function checkRecords(meshes: readonly object[], blend: CrowdBlend, crossFade: number, errors: string[]): void {
+  for (const mesh of meshes) {
+    const state = mesh as RecordsState;
+    const records = state._animationBuffer;
+    if (records === null || records.itemSize !== RECORD_SIZES[crossFade]) {
+      errors.push(`Records of ${String(records?.itemSize ?? 0)} values, expected ${String(RECORD_SIZES[crossFade])} for crossfade ${String(crossFade)}`);
+      return;
+    }
+    if (blend === 'live') continue;
+    const wrong = countUnheld(state, records.array, records.itemSize, blend === 'three');
+    if (wrong > 0) errors.push(`${String(wrong)} instances do not blend ${blend} clips`);
+  }
+}
+
+function countUnheld(state: RecordsState, array: Float32Array, itemSize: number, three: boolean): number {
+  const clock = Math.fround(state.animationTime);
+  const weight = (offset: number): number => Math.min(Math.max(clock * array[offset] + array[offset + 1], 0), 1);
+  let wrong = 0;
+  for (let id = 0; id < state._instanceIdEnd; id++) {
+    const fade = id * itemSize + FADE_ROW;
+    const outer = weight(fade);
+    const inner = itemSize === RECORD_SIZES[2] ? weight(fade + 2) : 1;
+    if (!(outer > 0 && outer < 1) || (three ? !(inner > 0 && inner < 1) : inner !== 1)) wrong++;
+  }
+  return wrong;
+}
 
 function median(values: number[]): number {
   const sorted = values.slice().sort((a, b) => a - b);
@@ -113,7 +168,8 @@ async function waitForGpu(renderer: WebGLRenderer | WebGPURenderer, backend: str
 function placeCamera(camera: PerspectiveCamera, view: CrowdView, radius: number): void {
   if (view === 'near') camera.position.set(18, 9, 18);
   else camera.position.set(0, radius * 0.9, radius * 0.9);
-  camera.lookAt(0, view === 'near' ? 1 : 0, 0);
+  if (view === 'away') camera.lookAt(0, radius * 1.8, radius * 1.8);
+  else camera.lookAt(0, view === 'near' ? 1 : 0, 0);
   camera.updateMatrixWorld();
 }
 
@@ -137,14 +193,17 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
     renderer.setSize(options.width, options.height);
     document.body.appendChild(renderer.domElement);
 
-    const crowd = await module.createMonsterCrowd(renderer, options.count, 7, backend, options.precision);
+    const crowd = await module.createMonsterCrowd(renderer, options.count, 7, backend, options.precision, options.crossFade);
+    const drawn = [...crowd.meshes, crowd.giant];
+    if (options.blend !== 'live') crowd.hold(options.blend === 'two' ? 2 : 3);
+    checkRecords(drawn, options.blend, options.crossFade, errors);
     module.prepareCrowdRenderer(crowd, renderer, backend);
     const camera = new PerspectiveCamera(50, options.width / options.height, 0.1, crowd.radius * 6);
     const timestamps = backend !== 'webgl';
     const pixel = new Uint8Array(4);
     const info = renderer.info as unknown as { render: { calls?: number; drawCalls?: number } };
 
-    const cases = VIEWS.flatMap((view) => [true, false].map((shadows) => ({ view, shadows, cpu: [] as number[], frame: [] as number[], gpu: [] as number[], calls: 0 })));
+    const cases = VIEWS.flatMap((view) => (view === 'away' ? [false] : [true, false]).map((shadows) => ({ view, shadows, cpu: [] as number[], frame: [] as number[], gpu: [] as number[], calls: 0 })));
     const step = async (index: number, record: boolean, cpu: number[], frame: number[], gpu: number[]): Promise<void> => {
       const item = cases[index];
       await nextFrame();
@@ -164,6 +223,11 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
     const select = (index: number): void => {
       placeCamera(camera, cases[index].view, crowd.radius);
       crowd.settings.shadows = cases[index].shadows;
+      const culled = cases[index].view !== 'away';
+      for (const mesh of drawn) {
+        mesh.perObjectFrustumCulled = culled;
+        mesh.frustumCulled = culled;
+      }
     };
 
     for (let c = 0; c < cases.length; c++) {
@@ -185,6 +249,7 @@ async function runCrowd(options: CrowdOptions): Promise<CrowdReport> {
       }
     }
 
+    checkRecords(drawn, options.blend, options.crossFade, errors);
     const frames = options.frames * options.samples;
     for (const item of cases) if (item.calls === 0) errors.push(`Nothing drawn in the ${item.view} view`);
     return {
