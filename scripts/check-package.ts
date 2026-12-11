@@ -94,4 +94,4 @@ uninstallInstancedRenderer();
 writeFileSync(join(consumer, 'consumer.mjs'), probe);
 execFileSync(process.execPath, [join(consumer, 'consumer.mjs')], { stdio: 'inherit' });
 await checkPackageBrowser(root, packageRoot);
-console.info('Packed package: contents, source maps, runtime import, strict consumer types and browser import map passed');
+console.info('Packed package: contents, source maps, runtime import, strict consumer types and README import map passed');

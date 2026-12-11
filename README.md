@@ -14,29 +14,32 @@
   [![Stars](https://badgen.net/github/stars/agargaro/instanced-mesh)](https://github.com/agargaro/instanced-mesh)
   [![Discord](https://img.shields.io/badge/chat-discord-5865f2?logo=discord&logoColor=white)](https://discord.gg/MVTwrdX3JM)
 
-  <a href="https://agargaro.github.io/instanced-mesh/examples/baked-armies/"><img src="site/media/baked-armies.jpg" alt="Thousands of animated monsters fighting, rendered with baked skeletal animation and LOD" width="800"></a>
+  <a href="https://agargaro.github.io/instanced-mesh/examples/baked-armies/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/baked-armies.jpg" alt="Thousands of animated monsters fighting, rendered with baked skeletal animation and LOD" width="800"></a>
 
   **[▶ Live examples](https://agargaro.github.io/instanced-mesh/examples/)** · [API reference](https://github.com/agargaro/instanced-mesh/blob/webgpu/llms.txt) · [Discord](https://discord.gg/MVTwrdX3JM)
 
 </div>
 
+> [!NOTE]
+> The live examples and the 0.3.x docs under `/legacy/` go online when 1.0 leaves beta: until then their links return 404. Run the examples from a clone with `npm ci && npm start`, then open `/examples/`; the 0.3.x docs are still at [agargaro.github.io/instanced-mesh](https://agargaro.github.io/instanced-mesh/).
+
 ## Features
 
 <table>
   <tr>
-    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/bvh-culling/"><img src="site/media/features/bvh-culling.jpg" alt="An asteroid field culled by a BVH"></a><br><b>Frustum culling</b><br>Per instance, linear or BVH, for every camera and shadow pass.<br><code>computeBVH()</code></td>
-    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/shadow-lod/"><img src="site/media/features/shadow-lod.jpg" alt="Instances casting shadows with cheaper shadow geometries"></a><br><b>LOD and shadow LOD</b><br>A geometry per instance by distance or screen size.<br><code>addLOD()</code></td>
-    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/sorting/"><img src="site/media/features/sorting.jpg" alt="Sorted transparent spheres"></a><br><b>Sorting</b><br>Less overdraw, correct transparency.<br><code>sortObjects = true</code></td>
+    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/bvh-culling/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/bvh-culling.jpg" alt="An asteroid field culled by a BVH"></a><br><b>Frustum culling</b><br>Per instance, linear or BVH, for every camera and shadow pass.<br><code>computeBVH()</code></td>
+    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/shadow-lod/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/shadow-lod.jpg" alt="Instances casting shadows with cheaper shadow geometries"></a><br><b>LOD and shadow LOD</b><br>A geometry per instance by distance or screen size.<br><code>addLOD()</code></td>
+    <td width="33%" valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/sorting/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/sorting.jpg" alt="Sorted transparent spheres"></a><br><b>Sorting</b><br>Less overdraw, correct transparency.<br><code>sortObjects = true</code></td>
   </tr>
   <tr>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/skeleton/"><img src="site/media/features/skeleton.jpg" alt="Thousands of animated soldiers"></a><br><b>Skinning and GPU animation</b><br>Baked clips with crossfades: no CPU cost per playing instance.<br><code>playAnimationAt()</code></td>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/growth/"><img src="site/media/features/growth.jpg" alt="A population that grows every frame"></a><br><b>Add and remove at any time</b><br>Buffers grow on their own, IDs never shift.<br><code>addInstances()</code></td>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/multimaterial-tree/"><img src="site/media/features/multimaterial-tree.jpg" alt="Trees with trunk and leaves materials"></a><br><b>Multi-material models</b><br>One instance, many parts, one draw per material.<br><code>new InstancedMesh2(geo, [m1, m2])</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/skeleton/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/skeleton.jpg" alt="Thousands of animated soldiers"></a><br><b>Skinning and GPU animation</b><br>Baked clips with crossfades: no CPU cost per playing instance.<br><code>playAnimationAt()</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/growth/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/growth.jpg" alt="A population that grows every frame"></a><br><b>Add and remove at any time</b><br>Buffers grow on their own, IDs never shift.<br><code>addInstances()</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/multimaterial-tree/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/multimaterial-tree.jpg" alt="Trees with trunk and leaves materials"></a><br><b>Multi-material models</b><br>One instance, many parts, one draw per material.<br><code>new InstancedMesh2(geo, [m1, m2])</code></td>
   </tr>
   <tr>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/visibility/"><img src="site/media/features/visibility.jpg" alt="A wave hiding and showing instances"></a><br><b>Visibility and opacity</b><br>Per instance, without touching the material.<br><code>setVisibilityAt()</code></td>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/uniforms/"><img src="site/media/features/uniforms.jpg" alt="Torus knots with their own metalness, roughness and emissive"></a><br><b>Per-instance uniforms</b><br>Any shader value, in GLSL or TSL.<br><code>setUniformAt()</code></td>
-    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/trees/"><img src="site/media/features/trees.jpg" alt="A forest of a million trees"></a><br><b>Raycasting</b><br>Standard <code>Raycaster</code>, stable <code>instanceId</code>, BVH-accelerated.<br><code>raycaster.intersectObject()</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/visibility/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/visibility.jpg" alt="A wave hiding and showing instances"></a><br><b>Visibility and opacity</b><br>Per instance, without touching the material.<br><code>setVisibilityAt()</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/uniforms/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/uniforms.jpg" alt="Torus knots with their own metalness, roughness and emissive"></a><br><b>Per-instance uniforms</b><br>Any shader value, in GLSL or TSL.<br><code>setUniformAt()</code></td>
+    <td valign="top"><a href="https://agargaro.github.io/instanced-mesh/examples/trees/"><img src="https://raw.githubusercontent.com/agargaro/instanced-mesh/webgpu/site/media/features/trees.jpg" alt="A forest of a million trees"></a><br><b>Raycasting</b><br>Standard <code>Raycaster</code>, stable <code>instanceId</code>, BVH-accelerated.<br><code>raycaster.intersectObject()</code></td>
   </tr>
 </table>
 

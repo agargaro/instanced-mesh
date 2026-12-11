@@ -43,7 +43,7 @@ Run `npm start` and open `/examples/` for the example gallery. Every example run
 | `npm run test:webgpu` | Actual WebGPU pixel readback; fallback fails |
 | `npm run test:coverage` | Default tests with 100% executable source coverage thresholds |
 | `npm run test:types` | Positive and negative tests against built public declarations |
-| `npm run test:package` | Packed contents, maps, JavaScript/TypeScript consumers and browser import map |
+| `npm run test:package` | Packed contents, maps, JavaScript/TypeScript consumers and the README import map |
 | `npm run bench` | CPU construction and empty draw preparation benchmarks |
 | `npm run bench:compare -- before.json after.json` | Diagnostic comparison; supply three pairs for a regression gate |
 | `npm run start` | Vite development server for `examples/` |
@@ -106,7 +106,7 @@ import { InstancedMesh2 } from '@three.ez/instanced-mesh';
 
 TypeScript resolves the declarations automatically. The JavaScript source map embeds the original sources, so debuggers show the TypeScript. three.js and all its subpaths stay external so the application and library share the same dependency. No minified, CommonJS or global-script build is generated.
 
-The package browser check exercises the CDN import map structure of the README against files from the actual archive, served through local request interception without relying on a remote CDN.
+The package browser check loads the archive through the CDN import map of the packed README, serving every URL from the local copy of its package through request interception, without a remote CDN. It fails when an import of the build has no entry in that map or when the map names versions other than the packed library and the installed `three` and `bvh.js`: update the README import map with each version bump.
 
 ## Preparing a release
 

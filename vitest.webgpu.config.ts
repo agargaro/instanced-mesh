@@ -6,7 +6,7 @@ process.env['PLAYWRIGHT_BROWSERS_PATH'] ??= resolve(import.meta.dirname, '.cache
 
 export default defineConfig({
   optimizeDeps: {
-    include: ['three/examples/jsm/math/ConvexHull.js', 'three/examples/jsm/postprocessing/EffectComposer.js', 'three/examples/jsm/postprocessing/RenderPass.js',
+    include: ['three/addons/math/ConvexHull.js', 'three/examples/jsm/postprocessing/EffectComposer.js', 'three/examples/jsm/postprocessing/RenderPass.js',
       'three/examples/jsm/postprocessing/ShaderPass.js']
   },
   test: {

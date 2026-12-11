@@ -24,8 +24,8 @@ export default defineConfig({
       },
       {
         optimizeDeps: {
-          include: ['three/examples/jsm/math/ConvexHull.js', 'three/examples/jsm/postprocessing/EffectComposer.js', 'three/examples/jsm/postprocessing/RenderPass.js',
-            'three/examples/jsm/postprocessing/ShaderPass.js', 'three/examples/jsm/exporters/GLTFExporter.js', 'three/examples/jsm/utils/BufferGeometryUtils.js']
+          include: ['three/addons/math/ConvexHull.js', 'three/addons/postprocessing/EffectComposer.js', 'three/addons/postprocessing/RenderPass.js',
+            'three/addons/postprocessing/ShaderPass.js', 'three/addons/exporters/GLTFExporter.js', 'three/addons/utils/BufferGeometryUtils.js']
         },
         test: {
           name: 'browser',
