@@ -10,7 +10,7 @@ While a renderer is installed, the JSON of an `InstancedMesh2` and of the geomet
 
 - Without patches `Object3D.toJSON` writes the mesh as a `Mesh` with `type: 'InstancedMesh2'` (geometry, material, Object3D state). Instance data is not written yet (pending, see below).
 - The `WebGLRenderer` integration sets `isInstancedMesh = true` on the prototype, so three.js 0.187.0 `Object3D.toJSON` would write `type: 'InstancedMesh'`, `count`, `instanceMatrix` (the draw-index attribute, whose `toJSON` returns an empty attribute) and `instanceColor` when not `null`. The installation wraps `InstancedMesh2.prototype.toJSON`: after the original, the written object gets `type: 'InstancedMesh2'` back and is rebuilt without `count`, `instanceMatrix` and `instanceColor` (no `delete`). Children and the root/nested (`meta`) cases go through the same wrapper.
-- Geometries drawn by a mesh hold the draw-index attribute `ezim2Id` as a non-enumerable property of `geometry.attributes` while `WebGLRenderer` is installed ([ARCHITECTURE §6](../ARCHITECTURE.md#draw-indices)): `BufferGeometry.toJSON`, `copy` and `clone` enumerate attributes, so geometry JSON, clones and copies never contain it, with no geometry patch. Other attributes, their order and every other geometry are untouched; a user attribute named `ezim2Id` on a geometry no mesh draws is kept.
+- Geometries drawn by a mesh hold the draw-index attribute `ezim2Id` as a non-enumerable property of `geometry.attributes` while `WebGLRenderer` is installed ([ARCHITECTURE §6](../ARCHITECTURE.md#draw-indices)): `BufferGeometry.toJSON`, `copy` and `clone` enumerate attributes, so geometry JSON, clones and copies never contain it, with no geometry patch. A copy into a drawn geometry drops it until the next draw of that geometry defines it again. Other attributes, their order and every other geometry are untouched; a user attribute named `ezim2Id` on a geometry no mesh draws is kept.
 - The wrapper runs only during serialization: draws, selection and uploads are unchanged. It is restored on uninstall like every patch.
 
 ## Clone and copy
@@ -85,6 +85,7 @@ CPU (`tests/unit/serialization.test.ts`, CPU renderers):
 GPU (`tests/browser/classic-webgl.test.ts`, real `WebGLRenderer`):
 
 - After draws, mesh and geometry JSON as above; drawing again after `toJSON` gives the same pixels (the attribute stays attached).
+- A drawn geometry whose attributes were replaced by `copy` or an assignment, or whose `ezim2Id` the application deleted or set, draws like ordinary meshes in the next frame with the attribute defined again: shared by two meshes after a frame that drew none of their instances, and in the shadow pass, the first draw of the frame.
 
 ## Benchmarks (renderer independence)
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Material } from 'three';
+import type { Material, Scene } from 'three';
 import {
-  AmbientLight, BufferGeometry, Color, DirectionalLight, DoubleSide, GLSL3, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial,
+  AmbientLight, BufferAttribute, BufferGeometry, Color, DirectionalLight, DoubleSide, GLSL3, InstancedBufferAttribute, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial,
   MeshDistanceMaterial, MeshLambertMaterial, MeshMatcapMaterial, MeshNormalMaterial, MeshPhongMaterial, MeshPhysicalMaterial, MeshStandardMaterial, MeshToonMaterial,
   PlaneGeometry, PointLight, RawShaderMaterial, RGBADepthPacking, ShaderMaterial, SpotLight
 } from 'three';
@@ -741,6 +741,121 @@ describe('classic WebGLRenderer draws', () => {
         disposeMesh(mesh);
         geometry.dispose();
         undrawn.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it.each(['copy', 'assignment'] as const)('defines the draw indices again on a drawn geometry whose attributes were replaced by %s', async (replacement) => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const larger = new PlaneGeometry(0.375, 0.375);
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0, 0.5]);
+      const scene = sceneOf(mesh);
+      try {
+        harness.render(scene);
+        if (replacement === 'copy') geometry.copy(larger);
+        else geometry.attributes = { ...larger.attributes };
+        expect(geometry.getAttribute(drawIdAttributeName)).toBeUndefined();
+        expect(harness.mismatches(harness.render(scene), reference(harness, larger, [[-0.5, 0xffffff], [0, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        expect(geometry.getAttribute(drawIdAttributeName)).toBe((mesh._indexBuffer.adapter as GLDrawIndices).attribute);
+        expect(Object.keys(geometry.attributes)).toEqual(Object.keys(larger.attributes));
+        mesh.setVisibilityAt(1, false);
+        expect(harness.mismatches(harness.render(scene), reference(harness, larger, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+      } finally {
+        disposeMesh(mesh);
+        geometry.dispose();
+        larger.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('draws meshes sharing a copied geometry after a frame that drew none of their instances', async () => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const larger = new PlaneGeometry(0.375, 0.375);
+      const material = new MeshBasicMaterial();
+      const first = instancedMesh(geometry, material, [-0.5]);
+      const second = instancedMesh(geometry, material, [0.5]);
+      const scene = sceneOf(first, second);
+      try {
+        harness.render(scene);
+        geometry.copy(larger);
+        first.setVisibilityAt(0, false);
+        second.setVisibilityAt(0, false);
+        expect(harness.mismatches(harness.render(scene), reference(harness, larger, []))).toBe(0);
+        first.setVisibilityAt(0, true);
+        second.setVisibilityAt(0, true);
+        expect(harness.mismatches(harness.render(scene), reference(harness, larger, [[-0.5, 0xffffff], [0.5, 0xffffff]]))).toBe(0);
+        expect(geometry.getAttribute(drawIdAttributeName)).toBe((second._indexBuffer.adapter as GLDrawIndices).attribute);
+      } finally {
+        disposeMesh(first);
+        disposeMesh(second);
+        geometry.dispose();
+        larger.dispose();
+        material.dispose();
+      }
+    });
+  });
+
+  it('defines the draw indices again in the shadow pass, the first draw of a copied geometry', async () => {
+    await withClassicRenderer((harness) => {
+      const ground = new PlaneGeometry(4, 2);
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const larger = new PlaneGeometry(0.375, 0.375);
+      const groundMaterial = new MeshLambertMaterial({ color: 0xffffff });
+      const casterMaterial = new MeshLambertMaterial({ color: 0x000000, emissive: 0xffffff, shadowSide: DoubleSide });
+      const xs = [-0.5, 0.5];
+      const createScene = (...casters: Mesh[]): Scene => {
+        const light = new DirectionalLight(0xffffff, 2);
+        light.position.set(1, 0, 4);
+        light.castShadow = true;
+        light.shadow.mapSize.set(256, 256);
+        const groundMesh = ordinaryMesh(ground, groundMaterial, 0, -1);
+        groundMesh.receiveShadow = true;
+        for (const caster of casters) caster.castShadow = true;
+        return sceneOf(groundMesh, ...casters, light, light.target);
+      };
+      const mesh = instancedMesh(geometry, casterMaterial, xs);
+      const scene = createScene(mesh);
+      const expectedScene = createScene(...xs.map((x) => ordinaryMesh(larger, casterMaterial, x)));
+      const shadowedPixels = (pixels: Uint8Array): number => Array.from({ length: 64 }, (_, column) => harness.pixel(pixels, column / 32 - 1 + 1 / 64)[0])
+        .filter((red) => red < 20).length;
+      try {
+        harness.render(scene);
+        geometry.copy(larger);
+        const actual = harness.render(scene);
+        expect(harness.mismatches(actual, harness.render(expectedScene))).toBe(0);
+        expect(shadowedPixels(actual)).toBeGreaterThan(0);
+      } finally {
+        disposeMesh(mesh);
+        ground.dispose();
+        geometry.dispose();
+        larger.dispose();
+        groundMaterial.dispose();
+        casterMaterial.dispose();
+      }
+    }, true);
+  });
+
+  it.each(['deleteAttribute', 'setAttribute'] as const)('defines the draw indices again after %s of their reserved name on a drawn geometry', async (method) => {
+    await withClassicRenderer((harness) => {
+      const geometry = new PlaneGeometry(0.25, 0.25);
+      const material = new MeshBasicMaterial();
+      const mesh = instancedMesh(geometry, material, [-0.5, 0.5]);
+      const scene = sceneOf(mesh);
+      try {
+        harness.render(scene);
+        if (method === 'deleteAttribute') geometry.deleteAttribute(drawIdAttributeName);
+        else geometry.setAttribute(drawIdAttributeName, new BufferAttribute(new Float32Array(4), 1));
+        mesh.setVisibilityAt(0, false);
+        expect(harness.mismatches(harness.render(scene), reference(harness, geometry, [[0.5, 0xffffff]]))).toBe(0);
+        expect(geometry.getAttribute(drawIdAttributeName)).toBe((mesh._indexBuffer.adapter as GLDrawIndices).attribute);
+      } finally {
+        disposeMesh(mesh);
+        geometry.dispose();
         material.dispose();
       }
     });
