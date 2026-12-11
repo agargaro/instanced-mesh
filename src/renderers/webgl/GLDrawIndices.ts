@@ -61,7 +61,7 @@ export class GLDrawIndexAttributes {
       const gl = this._gl;
       attribute = new GLDrawIndexAttribute(this.createBuffer(0), gl.UNSIGNED_INT);
       this._attributes.set(geometry, attribute);
-      Object.defineProperty(geometry.attributes, drawIdAttributeName, { value: attribute, writable: true, enumerable: false, configurable: true });
+      defineDrawIdAttribute(geometry, attribute);
     }
     attribute.users++;
     if (active) {
@@ -122,7 +122,7 @@ export class GLDrawIndexAttributes {
     }
 
     this._attributes.delete(geometry);
-    if ((geometry.attributes as Record<string, unknown>)[drawIdAttributeName] === attribute) {
+    if (getDrawIdAttribute(geometry) === attribute) {
       geometry.deleteAttribute(drawIdAttributeName);
     }
 
@@ -177,7 +177,7 @@ export class GLDrawIndices implements DrawIndexAdapter {
     }
   }
 
-  /** Uploads the drawn prefix right before the draw, reversed in place for the other direction. */
+  /** Uploads the drawn prefix right before the draw, reversed in place for the other direction; defines the attribute again if the geometry lost it. */
   public prepare(count: number, reversed: boolean): void {
     if (count === 0) return;
     const buffer = this._buffer;
@@ -186,8 +186,15 @@ export class GLDrawIndices implements DrawIndexAdapter {
       this.activate();
     }
 
+    const geometry = this._geometry;
+    const attribute = this._attribute;
+
+    if (getDrawIdAttribute(geometry) !== attribute) {
+      defineDrawIdAttribute(geometry, attribute);
+    }
+
     buffer.orient(count, reversed);
-    this._attributes.upload(this._attribute, this, buffer, count);
+    this._attributes.upload(attribute, this, buffer, count);
   }
 
   public attach(geometry: BufferGeometry): void {
@@ -241,4 +248,12 @@ export class GLDrawIndices implements DrawIndexAdapter {
     this._attribute = attributes.acquire(this._geometry, length, true);
     this._registered = true;
   }
+}
+
+function getDrawIdAttribute(geometry: BufferGeometry): unknown {
+  return (geometry.attributes as Record<string, unknown>)[drawIdAttributeName];
+}
+
+function defineDrawIdAttribute(geometry: BufferGeometry, attribute: GLDrawIndexAttribute): void {
+  Object.defineProperty(geometry.attributes, drawIdAttributeName, { value: attribute, writable: true, enumerable: false, configurable: true });
 }
