@@ -80,7 +80,7 @@ describe('serialization independent of the renderer', () => {
     }
   });
 
-  it('omits the draw-index attribute from geometries drawn by a mesh, their clones and copies, and keeps everything else', () => {
+  it('keeps the draw-index attribute out of the JSON of geometries drawn by a mesh, their clones and copies, and keeps everything else', () => {
     const geometry = boxGeometry();
     const ordinary = boxGeometry();
     const named = new BufferGeometry().setAttribute('position', new BufferAttribute(new Float32Array(9), 3));
@@ -95,7 +95,8 @@ describe('serialization independent of the renderer', () => {
     const copy = new BufferGeometry().copy(geometry);
     try {
       expect(geometry.getAttribute(drawIdAttributeName)).toBeDefined();
-      expect(clone.getAttribute(drawIdAttributeName)).toBe(geometry.getAttribute(drawIdAttributeName));
+      expect(clone.getAttribute(drawIdAttributeName)).toBeUndefined();
+      expect(copy.getAttribute(drawIdAttributeName)).toBeUndefined();
       expect(attributeNames(geometry)).toEqual(keys);
       expect(attributeNames(clone)).toEqual(keys);
       expect(attributeNames(copy)).toEqual(keys);
@@ -108,10 +109,12 @@ describe('serialization independent of the renderer', () => {
     }
   });
 
-  it('restores both toJSON methods on uninstall', () => {
+  it('patches only the mesh toJSON and restores it on uninstall', () => {
     const meshToJSON = Reflect.get(InstancedMesh2.prototype, 'toJSON');
     const geometryToJSON = Reflect.get(BufferGeometry.prototype, 'toJSON');
     prepareInstancedRenderer(classicRenderer());
+    expect(Reflect.get(InstancedMesh2.prototype, 'toJSON')).not.toBe(meshToJSON);
+    expect(Reflect.get(BufferGeometry.prototype, 'toJSON')).toBe(geometryToJSON);
     uninstallInstancedRenderer();
     expect(Reflect.get(InstancedMesh2.prototype, 'toJSON')).toBe(meshToJSON);
     expect(Reflect.get(InstancedMesh2.prototype, 'toJSON')).toBe(Object3D.prototype.toJSON);

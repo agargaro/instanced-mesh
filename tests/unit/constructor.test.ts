@@ -50,7 +50,7 @@ describe('minimal mesh composition (CPU contracts, no GPU certification)', () =>
       expect(first).toHaveProperty('isInstancedMesh', true);
       expect(first).toHaveProperty('instanceColor', null);
       expect(first).toHaveProperty('morphTexture', null);
-      expect(first).toHaveProperty('instanceMatrix');
+      expect(Reflect.get(first, 'instanceMatrix')).toBe(Reflect.get(first._indexBuffer.adapter, 'attribute'));
       expect(Reflect.get(first, 'instanceMatrix')).toBe(Reflect.get(second, 'instanceMatrix'));
       expect(Object.hasOwn(first, 'onBeforeRender')).toBe(false);
       expect(Object.hasOwn(first, 'isInstancedMesh')).toBe(false);
@@ -147,5 +147,56 @@ describe('minimal mesh composition (CPU contracts, no GPU certification)', () =>
       prepareInstancedRenderer(classicRenderer());
     }).toThrow('exactly one active renderer');
     expect(getRendererContext()).toBe(context);
+  });
+
+  it('resolves the classic instanceMatrix to the draw indices, or to an inert placeholder while disposing, without them and after uninstall', async () => {
+    const { InstancedMesh2, prepareInstancedRenderer, uninstallInstancedRenderer } = await import('../../src/index.js');
+    const geometry = new BoxGeometry();
+    const levelGeometry = new BoxGeometry(2, 2, 2);
+    const material = new MeshBasicMaterial();
+    try {
+      prepareInstancedRenderer(nodeRenderer(WebGPUBackend.prototype));
+      const nodeMesh = new InstancedMesh2(geometry, material);
+      uninstallInstancedRenderer();
+      expect(Object.hasOwn(InstancedMesh2.prototype, 'instanceMatrix')).toBe(false);
+
+      prepareInstancedRenderer(classicRenderer());
+      const mesh = new InstancedMesh2(geometry, material);
+      const level = mesh.addLOD(levelGeometry, material, 10).LODInfo?.objects[1];
+      if (level === undefined) throw new Error('Missing LOD level');
+      expect(Reflect.get(level, 'instanceMatrix')).toBe(Reflect.get(level._indexBuffer.adapter, 'attribute'));
+      const drawIndices = Reflect.get(mesh, 'instanceMatrix') as unknown;
+      expect(drawIndices).toBe(Reflect.get(mesh._indexBuffer.adapter, 'attribute'));
+      const placeholder = Reflect.get(nodeMesh, 'instanceMatrix') as { isInstancedBufferAttribute: boolean; array: Float32Array };
+      expect(placeholder.isInstancedBufferAttribute).toBe(true);
+      expect(placeholder.array).toHaveLength(0);
+
+      // Only the mesh being disposed hides its draw indices: others drawn meanwhile keep theirs.
+      const other = new InstancedMesh2(geometry, material);
+      const seen: unknown[] = [];
+      const record = (event: { target: object }): void => {
+        seen.push(Reflect.get(event.target, 'instanceMatrix'), Reflect.get(other, 'instanceMatrix'));
+      };
+      mesh.addEventListener('dispose', record);
+      level.addEventListener('dispose', record);
+      mesh.dispose();
+      expect(seen).toEqual([placeholder, drawIndices, placeholder, drawIndices]);
+      expect(Reflect.get(mesh, 'instanceMatrix')).toBe(drawIndices);
+      expect(Reflect.get(level, 'instanceMatrix')).toBe(Reflect.get(level._indexBuffer.adapter, 'attribute'));
+      nodeMesh.dispose();
+      expect(Object.keys(nodeMesh._indexBuffer.adapter)).not.toContain('disposing');
+
+      uninstallInstancedRenderer();
+      expect(Reflect.get(mesh, 'instanceMatrix')).toBe(placeholder);
+      expect(Reflect.get(mesh, 'instanceColor')).toBeNull();
+      expect(Reflect.get(mesh, 'isInstancedMesh')).toBeUndefined();
+      prepareInstancedRenderer(classicRenderer());
+      const prepared = new InstancedMesh2(geometry, material);
+      expect(Reflect.get(prepared, 'instanceMatrix')).toBe(Reflect.get(prepared._indexBuffer.adapter, 'attribute'));
+    } finally {
+      geometry.dispose();
+      levelGeometry.dispose();
+      material.dispose();
+    }
   });
 });

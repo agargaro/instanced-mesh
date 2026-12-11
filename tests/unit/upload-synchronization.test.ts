@@ -228,13 +228,16 @@ it('uploads classic draw indices immediately into one attribute per geometry, on
   first.prepare(3);
   expect(uploads).toHaveBeenCalledTimes(5);
 
+  // Hidden from enumeration, so geometry disposal leaves the buffer object and its contents alone.
+  expect(Object.keys(geometry.attributes)).not.toContain(drawIdAttributeName);
+  expect(Object.getOwnPropertyDescriptor(geometry.attributes, drawIdAttributeName)).toMatchObject({ value: attribute, enumerable: false });
   const version = attribute.version;
   geometry.dispose();
-  expect(created).toHaveLength(2);
-  expect(attribute.buffer).toBe(created[1]);
-  expect(attribute.version).toBe(version + 1);
+  expect(created).toHaveLength(1);
+  expect(attribute.buffer).toBe(created[0]);
+  expect(attribute.version).toBe(version);
   first.prepare(3);
-  expect(uploads).toHaveBeenCalledTimes(6);
+  expect(uploads).toHaveBeenCalledTimes(5);
   other.dispose();
 
   firstAdapter.attach(geometry);
@@ -253,9 +256,10 @@ it('uploads classic draw indices immediately into one attribute per geometry, on
   secondAdapter.attach(other);
   expect(secondAdapter.attribute).toBe(firstAdapter.attribute);
   expect(geometry.getAttribute(drawIdAttributeName)).toBeUndefined();
-  expect(deletions).toHaveBeenCalledWith(created[1]);
+  expect(Object.hasOwn(geometry.attributes, drawIdAttributeName)).toBe(false);
+  expect(deletions).toHaveBeenCalledWith(created[0]);
   geometry.dispose();
-  expect(created).toHaveLength(3);
+  expect(created).toHaveLength(2);
 
   // The last mesh leaving a geometry whose attribute was replaced leaves the replacement in place.
   other.setAttribute(drawIdAttributeName, attribute as never);
@@ -263,7 +267,6 @@ it('uploads classic draw indices immediately into one attribute per geometry, on
   firstAdapter.attach(geometry);
   secondAdapter.attach(geometry);
   expect(other.getAttribute(drawIdAttributeName)).toBe(attribute);
-  expect(attribute.clone()).toBe(attribute);
   expect(attribute.toJSON()).toEqual({ itemSize: 1, type: 'Uint32Array', array: [], normalized: false });
   expect(() => firstAdapter.createNode(uint(0))).toThrow('no node access');
   expect(() => firstAdapter.createIdVarying(uint(0), 'id')).toThrow('no node access');
