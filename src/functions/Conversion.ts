@@ -2,7 +2,6 @@ import { AttachedBindMode, Color, Matrix4, Mesh } from 'three';
 import type { BufferGeometry, InstancedMesh, Material, Object3DEventMap, SkinnedMesh } from 'three';
 import { InstancedMesh2 } from '../core/InstancedMesh2.js';
 
-import type { DrawIndexAttributeFlags } from '../core/DrawIndexBuffer.js';
 import type { InstancedMesh2ConstructorArgs, InstancedMesh2Params } from '../core/InstancedMesh2.js';
 import '../features/Accessor.js';
 import '../features/Instances.js';
@@ -66,13 +65,12 @@ function placeAtBindMatrix(result: InstancedMesh2, bindMatrix: Matrix4): void {
 }
 
 function assertNoInstancedAttributes(geometry: BufferGeometry): void {
-  const attributes = geometry.attributes as Record<string, DrawIndexAttributeFlags & { readonly isInstancedBufferAttribute?: boolean }>;
+  const attributes = geometry.attributes as Record<string, { readonly isInstancedBufferAttribute?: boolean }>;
   const names = Object.keys(attributes);
   const instanced: string[] = [];
   for (let i = 0, l = names.length; i < l; i++) {
     const name = names[i];
-    const attribute = attributes[name];
-    if (attribute.isInstancedBufferAttribute === true && attribute.isDrawIndexAttribute !== true) {
+    if (attributes[name].isInstancedBufferAttribute === true) {
       instanced.push(name);
     }
   }

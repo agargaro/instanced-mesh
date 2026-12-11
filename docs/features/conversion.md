@@ -33,7 +33,7 @@ The options are those of the constructor, with the same entity typing (`createEn
 Errors, thrown before any mesh is created:
 
 - `TypeError` for a source that is not a `Mesh` (`isMesh !== true`), an `InstancedMesh2` (checked first: classic WebGL sets `isInstancedMesh` on its prototype) or a `BatchedMesh`.
-- `Error` for a geometry with an `InstancedBufferAttribute` other than the library's draw-index attribute, listing the names: its data is indexed by draw slot, not by stable ID, so it would be wrong after culling or sorting.
+- `Error` for a geometry with an `InstancedBufferAttribute`, listing the names: its data is indexed by draw slot, not by stable ID, so it would be wrong after culling or sorting. The classic draw-index attribute of a geometry already drawn by an `InstancedMesh2` is not enumerable, so it is never listed.
 - `RangeError` when `count > maxCapacity`.
 - The constructor's error before `prepareInstancedRenderer`.
 
@@ -68,7 +68,7 @@ CPU (`tests/unit/conversion.test.ts`):
 - Morph: weights equal to `InstancedMesh.getMorphAt` for every ID; no weight buffer without `morphTexture` or with a texture of zero influences; mesh-level influences kept.
 - `SkinnedMesh`, attached and detached: same skeleton, `bindMatrix` copied and independent, `bindMatrixInverse` its inverse, no `bindMode`, bones with `matrixAutoUpdate = false`, `skinIndex`/`skinWeight` untouched; position, quaternion, scale, `matrix` and `matrixWorld` equal to a rotated, nonuniformly scaled `bindMatrix` for an attached source and to the source transform for a detached one.
 - Errors: `InstancedMesh2`, `BatchedMesh`, non-mesh source, custom `InstancedBufferAttribute` (names in the message), `count > maxCapacity`, before renderer preparation; nothing created on error.
-- The library draw-index attribute on a geometry already drawn by an `InstancedMesh2` (classic WebGL) is accepted, recognized by its flag; a user instanced attribute with the same name is rejected.
+- The library draw-index attribute on a geometry already drawn by an `InstancedMesh2` (classic WebGL) is accepted, since it is not enumerable; a user instanced attribute with the same name is rejected.
 
 GPU (`tests/browser/conversion-suite.ts`, WebGL and fallback in `conversion.test.ts`, native WebGPU in `conversion-webgpu.test.ts`; pixels against the source rendered alone on the same backend):
 

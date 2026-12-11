@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { patchMethod, patchProperty, restorePatches } from '../../src/install/MethodPatcher.js';
+import { patchAccessor, patchMethod, patchProperty, restorePatches } from '../../src/install/MethodPatcher.js';
 import type { MethodWrapper } from '../../src/install/MethodPatcher.js';
 
 describe('MethodPatcher', () => {
@@ -206,6 +206,39 @@ describe('MethodPatcher', () => {
     restorePatches();
     expect(Object.getOwnPropertyDescriptor(target, 'own')).toEqual(ownDescriptor);
     expect(Object.getOwnPropertyDescriptor(prototype, 'flag')).toEqual({ value: undefined, writable: true, enumerable: false, configurable: true });
+  });
+
+  it('installs getters with the original enumerability and restores the original descriptors', () => {
+    const prototype: { inherited?: number } = {};
+    const target = Object.create(prototype) as { own: number; inherited?: number; scale: number };
+    Object.defineProperty(target, 'own', { value: 1, writable: true, enumerable: true, configurable: true });
+    target.scale = 10;
+    const ownDescriptor = Object.getOwnPropertyDescriptor(target, 'own');
+    const own = function (this: typeof target): number {
+      return this.scale + 1;
+    };
+    const inherited = function (this: typeof prototype): number {
+      return 2;
+    };
+    patchAccessor(target, 'own', own);
+    patchAccessor(prototype, 'inherited', inherited);
+    expect(Object.getOwnPropertyDescriptor(target, 'own')).toEqual({ get: own, set: undefined, enumerable: true, configurable: true });
+    expect(Object.getOwnPropertyDescriptor(prototype, 'inherited')).toEqual({ get: inherited, set: undefined, enumerable: false, configurable: true });
+    expect(target.own).toBe(11);
+    expect(target.inherited).toBe(2);
+    restorePatches();
+    expect(Object.getOwnPropertyDescriptor(target, 'own')).toEqual(ownDescriptor);
+    expect(Object.getOwnPropertyDescriptor(prototype, 'inherited')).toEqual({ value: undefined, writable: true, enumerable: false, configurable: true });
+  });
+
+  it('keeps getters replaced after patching', () => {
+    const target = { own: 1 };
+    patchAccessor(target, 'own', () => 2);
+    const replacement = (): number => 3;
+    Object.defineProperty(target, 'own', { get: replacement, enumerable: true, configurable: true });
+    restorePatches();
+    expect(Object.getOwnPropertyDescriptor(target, 'own')?.get).toBe(replacement);
+    expect(target.own).toBe(3);
   });
 
   it('keeps later property replacements and removals', () => {

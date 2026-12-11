@@ -1,7 +1,7 @@
 import type { BufferGeometry, Mesh } from 'three';
 import { GLBufferAttribute } from 'three';
 import type { Node } from 'three/webgpu';
-import type { DrawIndexAttributeFlags, DrawIndexBuffer, DrawIndexAdapter } from '../../core/DrawIndexBuffer.js';
+import type { DrawIndexBuffer, DrawIndexAdapter } from '../../core/DrawIndexBuffer.js';
 
 /** @internal */
 export interface GLDrawIndexAttributeJSON {
@@ -9,6 +9,10 @@ export interface GLDrawIndexAttributeJSON {
   type: string;
   array: number[];
   normalized: boolean;
+}
+
+export interface DrawIndexAttributeFlags {
+  readonly isDrawIndexAttribute?: boolean;
 }
 
 /** @internal Geometry attribute holding the stable ID of each draw slot, read by the classic instancing shader. */
@@ -30,22 +34,12 @@ export class GLDrawIndexAttribute extends GLBufferAttribute implements DrawIndex
   public uploadedBy: GLDrawIndices | null = null;
   public uploadedVersion = -1;
   public uploadedReversed = false;
-  /** Recreates the buffer object after the geometry disposal deleted it. */
-  public readonly onGeometryDispose: () => void;
 
-  public constructor(attributes: GLDrawIndexAttributes, buffer: WebGLBuffer, type: number) {
+  public constructor(buffer: WebGLBuffer, type: number) {
     super(buffer, type, 1, elementSize, 0);
-    this.onGeometryDispose = (): void => {
-      attributes.restore(this);
-    };
   }
 
-  /** Geometry clones share the attribute until an InstancedMesh2 attaches its own to them. */
-  public clone(): this {
-    return this;
-  }
-
-  /** Empty attribute, so `BufferGeometry.toJSON` does not throw on it; the serialization patch omits it from geometry JSON. */
+  /** Empty attribute, so `Object3D.toJSON` does not throw when it writes `instanceMatrix`; the serialization patch omits it. */
   public toJSON(): GLDrawIndexAttributeJSON {
     return { itemSize: 1, type: 'Uint32Array', array: [], normalized: false };
   }
@@ -65,10 +59,9 @@ export class GLDrawIndexAttributes {
     let attribute = this._attributes.get(geometry);
     if (attribute === undefined) {
       const gl = this._gl;
-      attribute = new GLDrawIndexAttribute(this, this.createBuffer(0), gl.UNSIGNED_INT);
+      attribute = new GLDrawIndexAttribute(this.createBuffer(0), gl.UNSIGNED_INT);
       this._attributes.set(geometry, attribute);
-      geometry.setAttribute(drawIdAttributeName, attribute as never);
-      geometry.addEventListener('dispose', attribute.onGeometryDispose);
+      Object.defineProperty(geometry.attributes, drawIdAttributeName, { value: attribute, writable: true, enumerable: false, configurable: true });
     }
     attribute.users++;
     if (active) {
@@ -133,15 +126,7 @@ export class GLDrawIndexAttributes {
       geometry.deleteAttribute(drawIdAttributeName);
     }
 
-    geometry.removeEventListener('dispose', attribute.onGeometryDispose);
     this._gl.deleteBuffer(attribute.buffer);
-  }
-
-  /** Geometry disposal deletes the GPU buffers of its attributes: recreate ours, three.js registers it again on the next draw. */
-  public restore(attribute: GLDrawIndexAttribute): void {
-    attribute.buffer = this.createBuffer(attribute.capacity);
-    attribute.needsUpdate = true;
-    attribute.uploadedBy = null;
   }
 
   private releaseStorage(attribute: GLDrawIndexAttribute): void {
@@ -171,6 +156,8 @@ export class GLDrawIndices implements DrawIndexAdapter {
   private _attribute: GLDrawIndexAttribute;
   private _active = true;
   private _registered = true;
+  /** Set while the mesh is disposed: its `instanceMatrix` then hides the shared attribute from three.js. */
+  public disposing = false;
 
   public constructor(buffer: DrawIndexBuffer, owner: Mesh, attributes: GLDrawIndexAttributes) {
     const geometry = owner.geometry;
