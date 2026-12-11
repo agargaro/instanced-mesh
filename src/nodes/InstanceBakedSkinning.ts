@@ -141,28 +141,36 @@ function addPlaybackRows(playback: BakedPlayback, pair: FramePair, skin: SkinInf
 }
 
 function addFrameRows(playback: BakedPlayback, pair: FramePair, skin: SkinInfluences, rows: AffineRows): void {
-  const first = zeroAffineRows();
-  const second = playback.interpolate ? zeroAffineRows() : null;
+  const first = addFrame(playback.frames, pair.first, skin);
 
-  for (let i = 0; i < skin.count; i++) {
-    addFrameInfluence(playback.frames, pair, skin, i, first, second);
+  if (playback.interpolate) {
+    If(pair.weight.greaterThan(0), () => {
+      const second = addFrame(playback.frames, pair.second, skin);
+
+      for (let k = 0; k < 3; k++) {
+        first[k].assign(first[k].mul(pair.weight.oneMinus()).add(second[k].mul(pair.weight)));
+      }
+    });
   }
 
   for (let k = 0; k < 3; k++) {
-    rows[k].addAssign(second === null ? first[k] : first[k].mul(pair.weight.oneMinus()).add(second[k].mul(pair.weight)));
+    rows[k].addAssign(first[k]);
   }
 }
 
-function addFrameInfluence(frames: TextureNode, pair: FramePair, skin: SkinInfluences, i: number, first: AffineRows, second: AffineRows | null): void {
-  const offset = getBoneOffset(skin, i);
-  const weight = getBoneWeight(skin, i);
+function addFrame(frames: TextureNode, frame: Node<'int'>, skin: SkinInfluences): AffineRows {
+  const sums = zeroAffineRows();
 
-  for (let k = 0; k < 3; k++) {
-    first[k].addAssign(loadFrameRow(frames, pair.first.add(offset).add(k)).mul(weight));
-    if (second !== null) {
-      second[k].addAssign(loadFrameRow(frames, pair.second.add(offset).add(k)).mul(weight));
+  for (let i = 0; i < skin.count; i++) {
+    const offset = getBoneOffset(skin, i);
+    const weight = getBoneWeight(skin, i);
+
+    for (let k = 0; k < 3; k++) {
+      sums[k].addAssign(loadFrameRow(frames, frame.add(offset).add(k)).mul(weight));
     }
   }
+
+  return sums;
 }
 
 function loadFrameRow(frames: TextureNode, texel: Node<'int'>): Node<'vec4'> {

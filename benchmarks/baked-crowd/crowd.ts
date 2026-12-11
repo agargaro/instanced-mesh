@@ -27,6 +27,10 @@ const LOOPS = clips('Idle_Loop', 'Sword_Idle', 'Idle_Talking_Loop', 'Spell_Simpl
 const ACTIONS = clips('Punch_Jab', 'Punch_Cross', 'Sword_Attack', 'Spell_Simple_Shoot', 'Hit_Chest');
 const GIANT_ROUTINE = clips('Dance_Loop', 'Sword_Attack', 'Spell_Simple_Shoot', 'Jump_Loop', 'Punch_Cross', 'Dance_Loop');
 const DANCE = CLIP_NAMES.indexOf('Dance_Loop');
+/** Seconds of the held fades, and how long ago (in seconds of the clock) the first and the second of them started. */
+const HOLD_FADE = 120;
+const HOLD_FIRST = 60;
+const HOLD_SECOND = 30;
 const ATTACK = CLIP_NAMES.indexOf('Sword_Attack');
 const JUMP = CLIP_NAMES.indexOf('Jump_Loop');
 
@@ -86,6 +90,12 @@ export interface MonsterCrowd {
   cheer: () => void;
   /** Everyone idles. */
   calm: () => void;
+  /**
+   * Every monster and the giant blend `clips` looping clips (2 or 3, the third through a fade nested in the second) for minutes, and the
+   * crowd stops changing clips: the fades started 60 and 30 seconds ago and last 120 seconds, so every clip keeps a visible weight.
+   * Two clips need crossfade level 1 or 2, three need level 2.
+   */
+  hold: (clips: 2 | 3) => void;
 }
 
 /** Positions, facing, scale and skin of every monster. */
@@ -110,13 +120,13 @@ interface Placement {
  * record; the GPU derives every pose from the shared clock.
  */
 export async function createMonsterCrowd(
-  renderer: WebGLRenderer | WebGPURenderer, count: number, seed = 7, backend = 'webgpu', precision: 'full' | 'half' = 'full'
+  renderer: WebGLRenderer | WebGPURenderer, count: number, seed = 7, backend = 'webgpu', precision: 'full' | 'half' = 'full', crossFade: 0 | 1 | 2 = 1
 ): Promise<MonsterCrowd> {
   const assets = await loadArenaMonsters(renderer, precision);
   const random = new Random(seed);
   const placement = placeAgents(count, assets.length, random);
-  const meshes = assets.map((asset, kind) => createKindMesh(asset, backend, placement, kind));
-  const giant = createGiant(assets[0], backend);
+  const meshes = assets.map((asset, kind) => createKindMesh(asset, backend, placement, kind, crossFade));
+  const giant = createGiant(assets[0], backend, crossFade);
   const radius = SPACING * Math.sqrt(count + STAGE_SLOTS);
   const arena = createArena(radius);
   arena.scene.add(...meshes, giant);
@@ -133,9 +143,11 @@ export async function createMonsterCrowd(
   let giantStep = 0;
   let nextGiantStep = 0;
 
+  /** Records without crossfade rows (level 0) switch clips at once. */
+  const fadeOf = (duration: number): number => crossFade === 0 ? 0 : duration;
   const play = (agent: number, clip: number, time: number, speed: number, once: boolean): void => {
     const kind = placement.kindOf[agent];
-    meshes[kind].playAnimationAt(placement.idOf[agent], clip, time, speed, once ? LoopOnce : LoopRepeat, settings.fade);
+    meshes[kind].playAnimationAt(placement.idOf[agent], clip, time, speed, once ? LoopOnce : LoopRepeat, fadeOf(settings.fade));
     endOf[agent] = once ? clock + (durations[kind][clip] - time) / speed : Infinity;
     stats.changes++;
   };
@@ -151,7 +163,7 @@ export async function createMonsterCrowd(
   };
   const stepGiant = (): void => {
     const clip = GIANT_ROUTINE[giantStep % GIANT_ROUTINE.length];
-    giant.playAnimationAt(0, clip, 0, 1, clip === DANCE || clip === JUMP ? LoopRepeat : LoopOnce, 0.4);
+    giant.playAnimationAt(0, clip, 0, 1, clip === DANCE || clip === JUMP ? LoopRepeat : LoopOnce, fadeOf(0.4));
     giantStep++;
     nextGiantStep = clock + GIANT_ROUTINE_PERIOD;
   };
@@ -204,6 +216,30 @@ export async function createMonsterCrowd(
     },
     calm: () => {
       for (let a = 0; a < count; a++) playIdle(a);
+    },
+    hold: (clipCount) => {
+      settings.changesPerSecond = 0;
+      settings.autoWave = false;
+      endOf.fill(Infinity);
+      nextGiantStep = Infinity;
+      const all = [...meshes, giant];
+      const setTime = (time: number): void => {
+        for (const mesh of all) mesh.animationTime = time;
+      };
+      const playAll = (step: number, fade: number): void => {
+        for (let a = 0; a < count; a++) {
+          meshes[placement.kindOf[a]].playAnimationAt(placement.idOf[a], LOOPS[(a + step * 3) % LOOPS.length], random.range(0, 2), 1, LoopRepeat, fade);
+        }
+        giant.playAnimationAt(0, LOOPS[step * 2], 0, 1, LoopRepeat, fade);
+      };
+      setTime(clock - HOLD_FIRST);
+      playAll(0, 0);
+      playAll(1, HOLD_FADE);
+      if (clipCount === 3) {
+        setTime(clock - HOLD_SECOND);
+        playAll(2, HOLD_FADE);
+      }
+      setTime(clock);
     }
   };
 }
@@ -262,13 +298,13 @@ function addLevelCounts(mesh: InstancedMesh2, out: LevelStats): void {
 }
 
 /** The mesh of one monster type, with its LOD and shadow levels and the skin of each instance, sharing the bake of the type. */
-function createKindMesh(asset: MonsterAsset, backend: string, placement: Placement, kind: number): InstancedMesh2 {
+function createKindMesh(asset: MonsterAsset, backend: string, placement: Placement, kind: number, crossFade: 0 | 1 | 2): InstancedMesh2 {
   const agents = placement.agentsOf[kind];
   const material = createMonsterMaterial(asset.material, asset.skins, backend);
   const mesh = new InstancedMesh2(asset.geometry, material, { capacity: Math.max(1, agents.length), useDistanceForLOD: false });
   for (let i = 0, l = LOD_LEVELS.length; i < l; i++) mesh.addLOD(asset.lods[i], material, LOD_LEVELS[i].screen);
   if (asset.shadowLod !== null) mesh.addShadowLOD(asset.shadowLod);
-  bindSkeleton(mesh, asset);
+  bindSkeleton(mesh, asset, crossFade);
   const skinLayer = mesh.initUniformsPerInstance({ fragment: { [SKIN_LAYER]: 'float' } })[SKIN_LAYER];
   mesh.addInstances(agents.length, (instance, id) => {
     const a = agents[id];
@@ -282,9 +318,9 @@ function createKindMesh(asset: MonsterAsset, backend: string, placement: Placeme
 }
 
 /** A giant of the first monster type on the stage, sharing its bake and material. */
-function createGiant(asset: MonsterAsset, backend: string): InstancedMesh2 {
+function createGiant(asset: MonsterAsset, backend: string, crossFade: 0 | 1 | 2): InstancedMesh2 {
   const giant = new InstancedMesh2(asset.geometry, createMonsterMaterial(asset.material, asset.skins, backend), { capacity: 1 });
-  bindSkeleton(giant, asset);
+  bindSkeleton(giant, asset, crossFade);
   const skinLayer = giant.initUniformsPerInstance({ fragment: { [SKIN_LAYER]: 'float' } })[SKIN_LAYER];
   giant.addInstances(1, () => undefined);
   giant.setMatrixAt(0, new Matrix4().compose(new Vector3(0, 0.3, 0), new Quaternion(), new Vector3(GIANT_SCALE, GIANT_SCALE, GIANT_SCALE)));
@@ -292,9 +328,9 @@ function createGiant(asset: MonsterAsset, backend: string): InstancedMesh2 {
   return giant;
 }
 
-function bindSkeleton(mesh: InstancedMesh2, asset: MonsterAsset): void {
+function bindSkeleton(mesh: InstancedMesh2, asset: MonsterAsset, crossFade: 0 | 1 | 2): void {
   mesh.initSkeleton(asset.skeleton, true, asset.bindMatrix);
-  mesh.setAnimationBake(asset.bake, 1);
+  mesh.setAnimationBake(asset.bake, crossFade);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
 }

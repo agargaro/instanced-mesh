@@ -115,66 +115,58 @@ const skinSum = `
   ezim2Skin2 = vec4( 0.0 );
   ezim2SkinWeight = dot( skinWeight, vec4( 1.0 ) );`;
 const influenceComponents = ['x', 'y', 'z', 'w'];
+const nestedRecordTexels = nestedRecordSize / 4;
 
-const fadeGlobals = `bool ezim2FromBaked;
+const fadeGlobals = `float ezim2Fade;
+`;
+const fromGlobals = `bool ezim2FromBaked;
 int ezim2FromFirst;
 int ezim2FromSecond;
 float ezim2FromWeight;
-float ezim2Fade;
 `;
 const frameRowDeclaration = `vec4 ezim2FrameRow( int texel ) {
   return texelFetch( ${framesUniformName}, ivec2( texel & ${String(bakeTextureWidth - 1)}, texel >> ${String(bakeTextureShift)} ), 0 );
 }
 `;
-/** Sums of the second frame, declared only when frames are interpolated. */
-const secondFrameSums = `
-  vec4 b0 = vec4( 0.0 );
-  vec4 b1 = vec4( 0.0 );
-  vec4 b2 = vec4( 0.0 );`;
-const interpolatedResult = `
-  ezim2Skin0 += a0 * ( 1.0 - weight ) + b0 * weight;
-  ezim2Skin1 += a1 * ( 1.0 - weight ) + b1 * weight;
-  ezim2Skin2 += a2 * ( 1.0 - weight ) + b2 * weight;`;
-const nearestResult = `
-  ezim2Skin0 += a0;
-  ezim2Skin1 += a1;
-  ezim2Skin2 += a2;`;
-/** Adds the faded-out pose while the crossfade weight is below 1. */
+const firstFrameSums = `
+  int o;
+  vec4 a0 = vec4( 0.0 );
+  vec4 a1 = vec4( 0.0 );
+  vec4 a2 = vec4( 0.0 );`;
+/** The second frame is read only while its weight is above 0. */
+const secondFrame = `
+  if ( weight > 0.0 ) {
+    vec4 b0 = vec4( 0.0 );
+    vec4 b1 = vec4( 0.0 );
+    vec4 b2 = vec4( 0.0 );$READS
+    a0 = a0 * ( 1.0 - weight ) + b0 * weight;
+    a1 = a1 * ( 1.0 - weight ) + b1 * weight;
+    a2 = a2 * ( 1.0 - weight ) + b2 * weight;
+  }`;
+const frameResult = `
+  ezim2Skin0 += a0 * scale;
+  ezim2Skin1 += a1 * scale;
+  ezim2Skin2 += a2 * scale;`;
+/** Adds the faded-out pose, weighted by the crossfade, while the crossfade weight is below 1. */
 const fadeSum = `
   if ( ezim2Fade < 1.0 ) {
-    vec4 ezim2Current0 = ezim2Skin0;
-    vec4 ezim2Current1 = ezim2Skin1;
-    vec4 ezim2Current2 = ezim2Skin2;
-    ezim2Skin0 = vec4( 0.0 );
-    ezim2Skin1 = vec4( 0.0 );
-    ezim2Skin2 = vec4( 0.0 );
-    ezim2Accumulate( ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight );
-    ezim2Skin0 = ezim2Skin0 * ( 1.0 - ezim2Fade ) + ezim2Current0 * ezim2Fade;
-    ezim2Skin1 = ezim2Skin1 * ( 1.0 - ezim2Fade ) + ezim2Current1 * ezim2Fade;
-    ezim2Skin2 = ezim2Skin2 * ( 1.0 - ezim2Fade ) + ezim2Current2 * ezim2Fade;
+    ezim2Accumulate( ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight, 1.0 - ezim2Fade );
   }`;
-const fromAccumulate = `
-    ezim2Accumulate( ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight );`;
-/** With nested fades, the faded-out pose blends the oldest row in while the inner fade weight is below 1. */
-const nestedFadeSum = fadeSum.replace(fromAccumulate, `${fromAccumulate}
+/** With nested fades, one loop adds the previous row and, while the inner fade weight is below 1, the oldest row. */
+const nestedFadeSum = `
+  if ( ezim2Fade < 1.0 ) {
+    float ezim2Faded = 1.0 - ezim2Fade;
     float ezim2Inner = clamp( ezim2Clock * ezim2FadeRow.z + ezim2FadeRow.w, 0.0, 1.0 );
-    if ( ezim2Inner < 1.0 ) {
-      vec4 ezim2Previous0 = ezim2Skin0;
-      vec4 ezim2Previous1 = ezim2Skin1;
-      vec4 ezim2Previous2 = ezim2Skin2;
-      bool ezim2OldestBaked;
-      int ezim2OldestFirst;
-      int ezim2OldestSecond;
-      float ezim2OldestWeight;
-      ezim2Skin0 = vec4( 0.0 );
-      ezim2Skin1 = vec4( 0.0 );
-      ezim2Skin2 = vec4( 0.0 );
-      ezim2Playback( texelFetch( ${recordsUniformName}, ezim2RecordTexel + ivec2( 3, 0 ), 0 ), ezim2Clock, ezim2OldestBaked, ezim2OldestFirst, ezim2OldestSecond, ezim2OldestWeight );
-      ezim2Accumulate( ezim2OldestBaked, ezim2OldestFirst, ezim2OldestSecond, ezim2OldestWeight );
-      ezim2Skin0 = ezim2Skin0 * ( 1.0 - ezim2Inner ) + ezim2Previous0 * ezim2Inner;
-      ezim2Skin1 = ezim2Skin1 * ( 1.0 - ezim2Inner ) + ezim2Previous1 * ezim2Inner;
-      ezim2Skin2 = ezim2Skin2 * ( 1.0 - ezim2Inner ) + ezim2Previous2 * ezim2Inner;
-    }`);
+    int ezim2FadedRows = ezim2Inner < 1.0 ? 2 : 1;
+    for ( int ezim2Row = 0; ezim2Row < ezim2FadedRows; ezim2Row ++ ) {
+      bool ezim2RowBaked;
+      int ezim2RowFirst;
+      int ezim2RowSecond;
+      float ezim2RowWeight;
+      ezim2Playback( texelFetch( ${recordsUniformName}, ezim2RecordTexel + ivec2( 1 + 2 * ezim2Row, 0 ), 0 ), ezim2Clock, ezim2RowBaked, ezim2RowFirst, ezim2RowSecond, ezim2RowWeight );
+      ezim2Accumulate( ezim2RowBaked, ezim2RowFirst, ezim2RowSecond, ezim2RowWeight, ezim2Faded * ( ezim2Row == 0 ? ezim2Inner : 1.0 - ezim2Inner ) );
+    }
+  }`;
 const boneRowsSignature = 'void ezim2BoneRows( const in float i, out vec4 r0, out vec4 r1, out vec4 r2 )';
 const posedBoneRows = `${boneRowsSignature} {
   ezim2Pose( i, r0, r1, r2 );
@@ -204,6 +196,7 @@ function poseMain(boneCount: number): string {
 
 function bakedDeclarations(skin: SkinUniforms): string {
   const fade = skin.recordTexels > 1;
+  const nested = skin.recordTexels === nestedRecordTexels;
   const interpolate = skin.interpolateFrames;
   const boneTexels = String(skin.boneCount * 3);
   const playback = playbackDeclaration('ezim2Playback', '', `${boneTexels}.0`, boneTexels, interpolate);
@@ -214,47 +207,39 @@ bool ezim2Baked;
 int ezim2First;
 int ezim2Second;
 float ezim2Weight;
-${fade ? fadeGlobals : ''}${playback}${frameRowDeclaration}${accumulateDeclaration(skin.influences, interpolate)}`;
+${fade ? fadeGlobals : ''}${fade && !nested ? fromGlobals : ''}${playback}${frameRowDeclaration}${accumulateDeclaration(skin.influences, interpolate)}`;
 }
 
 function accumulateDeclaration(influences: number, interpolate: boolean): string {
   let pose = '';
-  let frames = '';
+  let first = '';
+  let second = '';
 
   for (let i = 0; i < influences; i++) {
     const component = influenceComponents[i];
 
     pose += `
-    ezim2AddBone( skinIndex.${component}, skinWeight.${component} );`;
-    frames += frameInfluence(component, interpolate);
+    ezim2AddBone( skinIndex.${component}, skinWeight.${component} * scale );`;
+    first += frameInfluence(component, 'a', 'first', '');
+    second += frameInfluence(component, 'b', 'second', '  ');
   }
 
-  return `void ezim2Accumulate( bool baked, int first, int second, float weight ) {
+  return `void ezim2Accumulate( bool baked, int first, int second, float weight, float scale ) {
   if ( ! baked ) {${pose}
     return;
-  }
-  int o;
-  vec4 a0 = vec4( 0.0 );
-  vec4 a1 = vec4( 0.0 );
-  vec4 a2 = vec4( 0.0 );${interpolate ? secondFrameSums : ''}${frames}${interpolate ? interpolatedResult : nearestResult}
+  }${firstFrameSums}${first}${interpolate ? secondFrame.replace('$READS', second) : ''}${frameResult}
 }
 `;
 }
 
-function frameInfluence(component: string, interpolate: boolean): string {
+function frameInfluence(component: string, sum: string, frame: string, indent: string): string {
   const weight = `skinWeight.${component}`;
-  const first = `
-  o = int( skinIndex.${component} ) * 3;
-  a0 += ezim2FrameRow( first + o ) * ${weight};
-  a1 += ezim2FrameRow( first + o + 1 ) * ${weight};
-  a2 += ezim2FrameRow( first + o + 2 ) * ${weight};`;
 
-  if (!interpolate) return first;
-
-  return `${first}
-  b0 += ezim2FrameRow( second + o ) * ${weight};
-  b1 += ezim2FrameRow( second + o + 1 ) * ${weight};
-  b2 += ezim2FrameRow( second + o + 2 ) * ${weight};`;
+  return `
+${indent}  o = int( skinIndex.${component} ) * 3;
+${indent}  ${sum}0 += ezim2FrameRow( ${frame} + o ) * ${weight};
+${indent}  ${sum}1 += ezim2FrameRow( ${frame} + o + 1 ) * ${weight};
+${indent}  ${sum}2 += ezim2FrameRow( ${frame} + o + 2 ) * ${weight};`;
 }
 
 function prepareMorphChunks(vertexShader: string): string {
@@ -274,9 +259,13 @@ function bakedMain(recordTexels: number): string {
 
   if (recordTexels === 1) return main;
 
-  return `${main}
+  const fade = `${main}
   vec4 ezim2FadeRow = texelFetch( ${recordsUniformName}, ezim2RecordTexel + ivec2( 2, 0 ), 0 );
-  ezim2Fade = clamp( ezim2Clock * ezim2FadeRow.x + ezim2FadeRow.y, 0.0, 1.0 );
+  ezim2Fade = clamp( ezim2Clock * ezim2FadeRow.x + ezim2FadeRow.y, 0.0, 1.0 );`;
+
+  if (recordTexels === nestedRecordTexels) return fade;
+
+  return `${fade}
   if ( ezim2Fade < 1.0 ) {
     vec4 ezim2PreviousRow = texelFetch( ${recordsUniformName}, ezim2RecordTexel + ivec2( 1, 0 ), 0 );
     ezim2Playback( ezim2PreviousRow, ezim2Clock, ezim2FromBaked, ezim2FromFirst, ezim2FromSecond, ezim2FromWeight );
@@ -296,13 +285,13 @@ function skinningMain(skin: SkinUniforms): string {
   if (skin.recordTexels === 0) return bindMain + pose + skinSumMain(skin.influences);
 
   return `${bindMain}${pose}${bakedMain(skin.recordTexels)}${skinSum}
-  ezim2Accumulate( ezim2Baked, ezim2First, ezim2Second, ezim2Weight );${fadeSumMain(skin.recordTexels)}`;
+  ezim2Accumulate( ezim2Baked, ezim2First, ezim2Second, ezim2Weight, ${skin.recordTexels === 1 ? '1.0' : 'ezim2Fade'} );${fadeSumMain(skin.recordTexels)}`;
 }
 
 function fadeSumMain(recordTexels: number): string {
   if (recordTexels === 1) return '';
 
-  return recordTexels === nestedRecordSize / 4 ? nestedFadeSum : fadeSum;
+  return recordTexels === nestedRecordTexels ? nestedFadeSum : fadeSum;
 }
 
 function skinSumMain(influences: number): string {

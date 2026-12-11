@@ -184,7 +184,7 @@ const playedCases: Partial<Record<BakedVariant, (test: PlayedCase) => Promise<vo
  * 'frames': transformed parent, three plays (repeat, ping-pong backwards, once at double speed) at exact frames, at two clock
  * values. 'interpolated': clock values halfway between frames, across the repeat wrap. 'detached': a bind matrix under the
  * transformed parent. 'mixed': baked, captured and bind-pose instances in one draw. 'crossfade': a fade between clips, a fade to the bind pose
- * and a plain play, halfway. 'nested': crossfade level 2 (`nestedPlays`) between frames, then with nearest frames. 'levels': levels
+ * and a plain play, halfway. 'nested': crossfade level 2 (`nestedPlays`) between frames, also once the inner fades of 0 and 1 ended while the outer ones run (one faded-out row), then with nearest frames. 'levels': levels
  * 0, 1 and 2 in one scene, the level 2 records grown across texture rows and storage chunks. 'clock': advancing `animationTime` only moves the poses and uploads no record. 'growth': records kept
  * across texture rows and storage chunks, new play on a new ID. 'lod': baked distance levels. 'shared': two meshes with
  * different geometries sharing one bake. 'clips': a clip added to the bake after the first draw replaces its texture, and its
@@ -427,6 +427,8 @@ async function nestedCase({ compare, mesh, scene }: PlayedCase): Promise<void> {
   const nested = (time: number, nearest: boolean): Scene => sceneOf(...[0, 1, 2].map((id) => reference(mesh, id, nestedReference(id, time, nearest))));
   mesh.animationTime = 1.375;
   await compare(scene, nested(1.375, false));
+  mesh.animationTime = 1.5625;
+  await compare(scene, nested(1.5625, false));
   mesh.interpolateFrames = false;
   mesh.animationTime = 1.4375;
   await compare(scene, nested(1.4375, true));

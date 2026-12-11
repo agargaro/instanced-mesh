@@ -1,4 +1,4 @@
-import { abs, clamp, float, floor, If, min } from 'three/tsl';
+import { abs, clamp, float, floor, If, min, select } from 'three/tsl';
 import type { Node } from 'three/webgpu';
 import { loopOnceCode, loopRepeatCode } from '../utils/animationRecords.js';
 
@@ -9,7 +9,10 @@ export interface FramePair {
   weight: Node<'float'>;
 }
 
-/** Frame position of a playback row at `clock` after its loop style, and the first texel of the two frames around it or of the nearest one. */
+/**
+ * Frame position of a playback row at `clock` after its loop style, and the first texel of the two frames around it or of the nearest
+ * one. A row held at its last frame shows only that frame, as the first one with weight 0.
+ */
 export function createFramePair(row: Node<'vec4'>, clock: Node<'float'>, frameTexels: Node<'float'> | number, interpolate: boolean): FramePair {
   const code = row.x;
   const last = row.y;
@@ -25,10 +28,12 @@ export function createFramePair(row: Node<'vec4'>, clock: Node<'float'>, frameTe
   }
 
   const frame = min(floor(position), last.sub(1));
-  const first = base.add(frame).mul(frameTexels).toInt().toVar();
+  const weight = position.sub(frame).toVar();
+  const held = weight.greaterThanEqual(1);
+  const first = base.add(frame).add(select(held, 1, 0)).mul(frameTexels).toInt().toVar();
   const second = typeof frameTexels === 'number' ? first.add(frameTexels) : first.add(frameTexels.toInt());
 
-  return { baked, first, second: second.toVar(), weight: position.sub(frame).toVar() };
+  return { baked, first, second: second.toVar(), weight: select(held, 0, weight).toVar() };
 }
 
 /** Crossfade weight of the current playback row at `clock` from a fade row: `clamp(clock · rate + phase, 0, 1)`. */

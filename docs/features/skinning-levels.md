@@ -6,7 +6,7 @@ Files: `src/functions/SkinInfluences.ts` (`reduceSkinInfluences`), `src/utils/sk
 
 ## Model
 
-Without these settings every skinned vertex evaluates four influences. Each baked influence reads two frames of three rows (6 texels), and 6 more while a crossfade runs: 24 texel reads per vertex, 48 while fading, on every level. Coarse levels draw most of the skinned vertices of a crowd and show no finger motion, frame steps or fades. Three independent changes reduce that cost:
+Without these settings every skinned vertex evaluates four influences. Each baked influence reads two frames of three rows (6 texels), and 6 more while a crossfade runs: 24 texel reads per vertex, 48 while fading, on every level (half as many while a clip played once holds its first or last frame). Coarse levels draw most of the skinned vertices of a crowd and show no finger motion, frame steps or fades. Three independent changes reduce that cost:
 
 1. **Influence count.** The shader evaluates only the slots a geometry uses: `1 + ` the last slot with a nonzero weight in any vertex it draws. A geometry using every slot is unchanged. Simplifiers rewrite the index and keep every vertex (`@three.ez/simplify-geometry`, meshoptimizer `simplify`), so levels can share their vertex attributes and differ only in the index: with an index, only the vertices it references count. `reduceSkinInfluences` rewrites the weights of a level geometry so it uses fewer slots, within a measured error. Per vertex reads: 6 per influence.
 2. **Nearest frame.** A mesh or level with `interpolateFrames = false` reads the nearest baked frame instead of blending two: 3 texels per influence, for the current and the faded-out clip.

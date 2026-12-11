@@ -31,6 +31,12 @@ interface MorphShape {
   captured: Node<'float'>;
 }
 
+interface RowFrames {
+  position: Node<'vec4'>;
+  normal: Node<'vec4'> | null;
+  color: Node<'vec4'> | null;
+}
+
 const framesNodes = new WeakMap<MorphAnimationBake, WeakMap<BufferGeometry, TextureNode>>();
 
 /** Morphs `positionLocal`, `normalLocal` and the vertex color of the drawn instance from the vertex frames of its owner's morph bake. */
@@ -94,33 +100,54 @@ function addFadedRows(input: VertexFramesInput, shape: MorphShape, pairAt: (row:
 }
 
 function addRow(input: VertexFramesInput, shape: MorphShape, pair: FramePair, rowWeight: Node<'float'>): void {
-  const normal = shape.normal;
-  const color = shape.color;
-
   If(pair.baked, () => {
-    const position = readFrames(input, pair, 0);
-
-    shape.base.addAssign(mix(position.w.oneMinus(), float(1), input.relative).mul(rowWeight));
-    shape.position.addAssign(position.xyz.mul(rowWeight));
-    if (normal !== null) {
-      normal.addAssign(readFrames(input, pair, input.normalSlot).xyz.mul(rowWeight));
-    }
-
-    if (color !== null) {
-      color.addAssign(readFrames(input, pair, input.colorSlot).mul(rowWeight));
-    }
+    addFrames(input, shape, readFrames(input, shape, pair), rowWeight);
   }).Else(() => {
     shape.captured.addAssign(rowWeight);
   });
 }
 
-function readFrames(input: VertexFramesInput, pair: FramePair, slot: number): Node<'vec4'> {
-  const offset = slot === 0 ? input.vertexTexel : input.vertexTexel.add(slot);
-  const first = loadFrame(input.frames, pair.first.add(offset));
+function readFrames(input: VertexFramesInput, shape: MorphShape, pair: FramePair): RowFrames {
+  const frames: RowFrames = {
+    position: readFrame(input, pair.first, 0), normal: shape.normal !== null ? readFrame(input, pair.first, input.normalSlot) : null,
+    color: shape.color !== null ? readFrame(input, pair.first, input.colorSlot) : null
+  };
 
-  if (!input.interpolate) return first;
+  if (!input.interpolate) return frames;
 
-  return mix(first, loadFrame(input.frames, pair.second.add(offset)), pair.weight);
+  If(pair.weight.greaterThan(0), () => {
+    mixSecondFrame(input, pair, frames.position, 0);
+    if (frames.normal !== null) {
+      mixSecondFrame(input, pair, frames.normal, input.normalSlot);
+    }
+
+    if (frames.color !== null) {
+      mixSecondFrame(input, pair, frames.color, input.colorSlot);
+    }
+  });
+
+  return frames;
+}
+
+function addFrames(input: VertexFramesInput, shape: MorphShape, frames: RowFrames, rowWeight: Node<'float'>): void {
+  shape.base.addAssign(mix(frames.position.w.oneMinus(), float(1), input.relative).mul(rowWeight));
+  shape.position.addAssign(frames.position.xyz.mul(rowWeight));
+  if (shape.normal !== null && frames.normal !== null) {
+    shape.normal.addAssign(frames.normal.xyz.mul(rowWeight));
+  }
+
+  if (shape.color !== null && frames.color !== null) {
+    shape.color.addAssign(frames.color.mul(rowWeight));
+  }
+}
+
+function readFrame(input: VertexFramesInput, frame: Node<'int'>, slot: number): Node<'vec4'> {
+  return loadFrame(input.frames, frame.add(slot === 0 ? input.vertexTexel : input.vertexTexel.add(slot))).toVar();
+}
+
+/** Mixes the second frame into `value` with the frame weight. */
+function mixSecondFrame(input: VertexFramesInput, pair: FramePair, value: Node<'vec4'>, slot: number): void {
+  value.assign(mix(value, readFrame(input, pair.second, slot), pair.weight));
 }
 
 function addCapturedWeights(builder: NodeBuilder, mesh: InstancedMesh2, input: VertexFramesInput, shape: MorphShape): void {

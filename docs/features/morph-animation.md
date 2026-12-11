@@ -9,7 +9,7 @@ Files: `src/core/MorphAnimationBake.ts` (bake, weight frames, vertex frames per 
 Without a bake, morph animation runs on the CPU: an `AnimationMixer` is evaluated and `setMorphAt` called for every instance and frame, uploading every weight row each frame, and every vertex loops over all targets of the geometry.
 
 - A **bake** samples morph clips of one mesh once: per frame, the `morphTargetInfluences` the mixer produces (`targetCount` weights). Weight frames are geometry independent, as bone poses are: every geometry with the same targets (LOD levels, shadow levels, other meshes) plays them.
-- From the weight frames, the bake builds per drawn geometry a **vertex animation texture**: per frame and vertex, the weighted target sums the morph shader computes (position, normal, color). A vertex reads two frames (one with nearest frames) instead of fetching every target: fetches independent of the target count, memory proportional to vertices × frames.
+- From the weight frames, the bake builds per drawn geometry a **vertex animation texture**: per frame and vertex, the weighted target sums the morph shader computes (position, normal, color). A vertex reads two frames (one with nearest frames, or when the frame weight is 0: at exact frames and on a clip held at its start or end) instead of fetching every target: fetches independent of the target count, memory proportional to vertices × frames.
 - Instances store the **playback records** of baked skeletal animation (clip, speed, phase, loop style, optional crossfade), with the same API and clock. A playing instance costs no CPU and no upload per frame.
 
 Baked and captured instances coexist: an instance without playback shows its `setMorphAt` weights, or the base geometry without them.

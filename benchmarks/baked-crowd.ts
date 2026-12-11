@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { createServer } from 'vite';
-import type { CrowdBackend, CrowdOptions, CrowdReport, Range } from './baked-crowd-page.js';
+import type { CrowdBackend, CrowdBlend, CrowdOptions, CrowdReport, Range } from './baked-crowd-page.js';
 
 function parameter(name: string, fallback: number): number {
   const raw = process.env[name];
@@ -15,6 +15,16 @@ function parameter(name: string, fallback: number): number {
 const backendNames: readonly CrowdBackend[] = ['webgl', 'fallback', 'webgpu'];
 function isBackend(value: string): value is CrowdBackend {
   return (backendNames as readonly string[]).includes(value);
+}
+
+function crossFadeLevel(raw: string): 0 | 1 | 2 {
+  assert(raw === '0' || raw === '1' || raw === '2', 'CROWD_BENCH_CROSSFADE is 0, 1 or 2');
+  return raw === '0' ? 0 : raw === '1' ? 1 : 2;
+}
+
+function blendOf(raw: string): CrowdBlend {
+  assert(raw === 'live' || raw === 'two' || raw === 'three', 'CROWD_BENCH_BLEND is live, two or three');
+  return raw;
 }
 
 function format(value: Range): string {
@@ -33,10 +43,17 @@ const options = {
   width: parameter('CROWD_BENCH_WIDTH', 1280),
   height: parameter('CROWD_BENCH_HEIGHT', 720),
   sourceRoot: process.env['CROWD_BENCH_SOURCE_ROOT'] ?? '.',
-  precision: process.env['CROWD_BENCH_PRECISION'] === 'half' ? 'half' as const : 'full' as const
+  precision: process.env['CROWD_BENCH_PRECISION'] === 'half' ? 'half' as const : 'full' as const,
+  crossFade: crossFadeLevel(process.env['CROWD_BENCH_CROSSFADE'] ?? '1'),
+  blend: blendOf(process.env['CROWD_BENCH_BLEND'] ?? 'live')
 };
+assert(options.blend !== 'two' || options.crossFade > 0, 'CROWD_BENCH_BLEND=two needs CROWD_BENCH_CROSSFADE 1 or 2');
+assert(options.blend !== 'three' || options.crossFade === 2, 'CROWD_BENCH_BLEND=three needs CROWD_BENCH_CROSSFADE=2');
 const args = (process.env['CROWD_BENCH_BROWSER_ARGS'] ?? '--enable-unsafe-webgpu --use-angle=d3d11 --enable-gpu --ignore-gpu-blocklist').split(' ').filter((arg) => arg.length > 0);
-const server = await createServer({ configFile: false, root: resolve('.'), logLevel: 'error', server: { port: 0, strictPort: false } });
+// Scanning only the benchmark page keeps examples with uninstalled imports from failing the scan and reloading the page mid-run.
+const server = await createServer({
+  configFile: false, root: resolve('.'), logLevel: 'error', optimizeDeps: { entries: ['benchmarks/baked-crowd.html'] }, server: { port: 0, strictPort: false }
+});
 await server.listen();
 const reports: CrowdReport[] = [];
 let browserVersion = '';
@@ -80,7 +97,7 @@ try {
         + `GPU ${item.gpu === null ? 'n/a' : `${format(item.gpu)} ms`}, ${item.calls.toFixed(0)} calls`);
     }
   }
-  console.info(`${String(options.count)} monsters at ${String(options.width)}x${String(options.height)}; frame = update to GPU completion; results: ${destination}`);
+  console.info(`${String(options.count)} monsters at ${String(options.width)}x${String(options.height)}, crossfade ${String(options.crossFade)}, ${options.blend} playback; frame = update to GPU completion; results: ${destination}`);
 } finally {
   await server.close();
 }
