@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { ConvexHull } from 'three/examples/jsm/math/ConvexHull.js';
+import { ConvexHull } from 'three/addons/math/ConvexHull.js';
 
 /** Thickness, relative to the extent, below which points are flat and kept without a hull. */
 const flatThreshold = 1e-7;

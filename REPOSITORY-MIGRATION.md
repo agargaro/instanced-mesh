@@ -11,8 +11,8 @@ Checklist for when 1.0 leaves beta and replaces 0.3.x on the default branch of `
 | `webgpu` | 1.0 beta. Its first commit sits on `56786de` and replaces the whole tree; pull requests for 1.0 target `webgpu`. |
 | `legacy-docs` | Static 0.3.x documentation that `pages.yml` publishes under `legacy/`, built for `/instanced-mesh/legacy/`. |
 
-- **Site**: still 0.3.x, published by `docs.yaml` from `master`. The `github-pages` environment accepts deployments only from `master`, and `pages.yml` runs on pushes to `main`, which does not exist: `webgpu` deploys nothing. Until the switch, the links of the README and `llms.txt` to `/examples/` and `/legacy/` return 404.
-- **Links**: the README, `llms.txt`, `site/index.html` and the `View source` links of the examples point to the `webgpu` branch.
+- **Site**: still 0.3.x, published by `docs.yaml` from `master`. The `github-pages` environment accepts deployments only from `master`, and `pages.yml` runs on pushes to `main`, which does not exist: `webgpu` deploys nothing. Until the switch, the links of the README and `llms.txt` to `/examples/` and `/legacy/` return 404: a note under the README header says so.
+- **Links**: the README (links, and images on `raw.githubusercontent.com` so that npm shows them), `llms.txt`, `site/index.html` and the `View source` links of the examples point to the `webgpu` branch.
 - **Dependabot** reads its configuration only from the default branch: it does not update `webgpu`.
 - **Settings**: no rulesets, no self-hosted WebGPU runner; the only secret, `SONAR_TOKEN`, is not used by the 1.0 workflows. Publishing to npm is manual (CONTRIBUTING.md, "Preparing a release").
 
@@ -31,9 +31,10 @@ Checklist for when 1.0 leaves beta and replaces 0.3.x on the default branch of `
 
 In one pull request from `webgpu`, merged without squashing:
 
-1. Replace `/blob/webgpu/` and `/tree/webgpu/` with the default branch in the files listed under **Links**.
-2. Make `pages.yml` run on pushes to the default branch.
-3. Update the work branch named in `AGENTS.md`, `CONTRIBUTING.md` and `CLEANUP-BACKLOG.md`.
+1. Replace `/blob/webgpu/`, `/tree/webgpu/` and `instanced-mesh/webgpu/` (README images) with the default branch in the files listed under **Links**.
+2. Remove the README note on the live examples, under the header.
+3. Make `pages.yml` run on pushes to the default branch.
+4. Update the work branch named in `AGENTS.md`, `CONTRIBUTING.md` and `CLEANUP-BACKLOG.md`.
 
 To keep `master`, merge the pull request into it. To use `main`, first rename `master` to `main` (GitHub redirects old `/blob/master/...` links and retargets open pull requests), then merge into `main`:
 
