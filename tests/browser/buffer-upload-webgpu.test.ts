@@ -3,6 +3,7 @@ import { Mesh, OrthographicCamera, PlaneGeometry, Scene } from 'three';
 import { MeshBasicNodeMaterial, WebGPURenderer } from 'three/webgpu';
 import { storage, uint, vec3 } from 'three/tsl';
 import { prepareInstancedRenderer, uninstallInstancedRenderer } from '../../src/install/Installation.js';
+import type { InstanceBuffer } from '../../src/core/InstanceBuffer.js';
 import type { StorageInstanceData } from '../../src/renderers/adapters/buffer/StorageInstanceData.js';
 import { createAllocatedBuffer } from '../helpers/createAllocatedBuffer.js';
 import { bufferUploadProbe } from './buffer-upload-probe.js';
@@ -76,6 +77,98 @@ it('scatters listed instances bit-exactly and uploads ranges below and above the
     } finally {
       material.dispose();
       adapter.dispose();
+    }
+  } finally {
+    uninstallInstancedRenderer();
+    geometry.dispose();
+    await renderer.dispose();
+  }
+});
+
+/** Matrices 12, colors 4, 1-float buffers, morph weights and uniform rows (multiples of 4), animation records 16, bones (multiples of 12). */
+const scatterSizes = [1, 4, 8, 12, 16, 24, 52, 780];
+
+/** Evenly spread IDs from the first to the last; in the second frame shifted by one and marked in reverse order. */
+function spreadIds(capacity: number, count: number, frame: number): number[] {
+  const ids = Array.from({ length: count }, (_, i) => Math.round(i * (capacity - 1) / (count - 1)));
+  return frame === 0 ? ids : ids.map((id) => (id + 1) % capacity).reverse();
+}
+
+it('scatters buffers of every item size in use bit-exactly with one pipeline per size on actual WebGPU', async () => {
+  const renderer = new WebGPURenderer();
+  const geometry = new PlaneGeometry(2, 2);
+  const camera = new OrthographicCamera(-1, 1, 1, -1, 0.1, 10);
+  camera.position.z = 2;
+  try {
+    await renderer.init();
+    prepareInstancedRenderer(renderer);
+    const backend = renderer.backend as unknown as { isWebGPUBackend?: boolean; device: GPUDevice; get(object: object): { buffer: GPUBuffer } };
+    expect(backend.isWebGPUBackend).toBe(true);
+    const device = backend.device;
+    const errors: string[] = [];
+    device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
+    const buffers = scatterSizes.map((itemSize) => createAllocatedBuffer(itemSize, Math.ceil(131072 / itemSize)));
+    const scene = new Scene();
+    const materials = buffers.map((buffer) => {
+      const array = buffer.array;
+      for (let i = 0; i < array.length; i++) array[i] = i;
+      buffer.markAllDirty();
+      buffer.prepare();
+      const element = storage((buffer.adapter as StorageInstanceData).attribute, 'float', array.length).toReadOnly();
+      const material = new MeshBasicNodeMaterial({ colorNode: vec3(element.element(uint(0)), 0, 0) });
+      scene.add(new Mesh(geometry, material));
+      return material;
+    });
+    try {
+      renderer.render(scene, camera);
+      const targets = new Set(buffers.map((buffer) => backend.get((buffer.adapter as StorageInstanceData).attribute).buffer));
+      const writeBuffer = device.queue.writeBuffer.bind(device.queue);
+      const createComputePipeline = device.createComputePipeline.bind(device);
+      const pipelineSizes: unknown[] = [];
+      let preparing: InstanceBuffer | null = null;
+      let scattered = 0;
+      let direct = 0;
+      device.queue.writeBuffer = (target: GPUBuffer, ...rest: unknown[]) => {
+        if (targets.has(target)) direct++;
+        else if (rest[1] === preparing?.changes.records) scattered++;
+        (writeBuffer as (...args: unknown[]) => void)(target, ...rest);
+      };
+      device.createComputePipeline = (descriptor: GPUComputePipelineDescriptor) => {
+        pipelineSizes.push(descriptor.compute.constants?.['itemSize']);
+        return createComputePipeline(descriptor);
+      };
+      const uploads: string[] = [];
+      for (let frame = 0; frame < 2; frame++) {
+        const order = frame === 0 ? buffers : buffers.slice().reverse();
+        for (const buffer of order) {
+          const itemSize = buffer.itemSize;
+          const array = buffer.array;
+          const ids = spreadIds(array.length / itemSize, Math.ceil(200 / itemSize) + 2, frame);
+          for (const id of ids) {
+            for (let j = 0; j < itemSize; j++) array[id * itemSize + j] = special[(id + j + frame) % special.length];
+            buffer.markDirty(id);
+          }
+          scattered = direct = 0;
+          preparing = buffer;
+          buffer.prepare();
+          preparing = null;
+          uploads.push(`${String(itemSize)}: ${String(scattered)} scattered, ${String(direct)} direct`);
+        }
+        renderer.render(scene, camera);
+        for (const buffer of buffers) {
+          const attribute = (buffer.adapter as StorageInstanceData).attribute;
+          expect(new Uint32Array(await renderer.getArrayBufferAsync(attribute)), `item size ${String(buffer.itemSize)}`).toEqual(new Uint32Array(buffer.array.buffer));
+        }
+      }
+      device.queue.writeBuffer = writeBuffer;
+      device.createComputePipeline = createComputePipeline;
+      const expected = scatterSizes.map((itemSize) => `${String(itemSize)}: 1 scattered, 0 direct`);
+      expect(uploads).toEqual([...expected, ...expected.slice().reverse()]);
+      expect(pipelineSizes).toEqual(scatterSizes);
+      expect(errors).toEqual([]);
+    } finally {
+      for (const material of materials) material.dispose();
+      for (const buffer of buffers) buffer.adapter.dispose();
     }
   } finally {
     uninstallInstancedRenderer();
