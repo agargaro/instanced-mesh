@@ -13,14 +13,19 @@ class FakeBuffer {
   }
 }
 
+interface Created<T> { descriptor: T }
+type FakePipeline = Created<{ layout: object; compute: { module: object; constants: Record<string, number> } }>;
+
 function fakeDevice() {
   const pass = { setPipeline: vi.fn(), setBindGroup: vi.fn(), dispatchWorkgroups: vi.fn(), end: vi.fn() };
   const device = {
     queue: { writeBuffer: vi.fn(), submit: vi.fn() },
     createBuffer: vi.fn((descriptor: { size: number; usage: number }) => new FakeBuffer(descriptor.size, descriptor.usage)),
-    createBindGroup: vi.fn((descriptor: object) => ({ descriptor })),
+    createBindGroup: vi.fn((descriptor: { layout: object }) => ({ descriptor })),
+    createBindGroupLayout: vi.fn((descriptor: { entries: object[] }) => ({ descriptor })),
+    createPipelineLayout: vi.fn((descriptor: { bindGroupLayouts: object[] }) => ({ descriptor })),
     createShaderModule: vi.fn((descriptor: { code: string }) => descriptor),
-    createComputePipeline: vi.fn(() => ({ getBindGroupLayout: vi.fn(() => ({})) })),
+    createComputePipeline: vi.fn((descriptor: { layout: object; compute: { module: object; constants: Record<string, number> } }) => ({ descriptor })),
     createCommandEncoder: vi.fn(() => ({ beginComputePass: vi.fn(() => pass), finish: vi.fn(() => 'commands') }))
   };
   return { device, pass };
@@ -71,7 +76,7 @@ describe('WebGPUStorageUploads', () => {
     expect(device.queue.submit).not.toHaveBeenCalled();
   });
 
-  it('writes the packed records and parameters and dispatches one thread per element in its own submission', () => {
+  it('writes the packed records and the record count and dispatches one thread per element in its own submission', () => {
     const { device, pass } = fakeDevice();
     const { uploads, attribute, target } = fixture(device);
     const buffer = list(3, 4);
@@ -82,12 +87,56 @@ describe('WebGPUStorageUploads', () => {
     expect(records.usage).toBe(0x80 | 0x8);
     expect(device.queue.writeBuffer).toHaveBeenNthCalledWith(1, records, 0, buffer.changes.records, 0, 15);
     const params = device.queue.writeBuffer.mock.calls[1][2] as Uint32Array;
-    expect(Array.from(params)).toEqual([3, 4, 5, 0]);
-    const entries = (device.createBindGroup.mock.calls[0][0] as { entries: { binding: number; resource: { buffer: object } }[] }).entries;
+    expect(Array.from(params)).toEqual([3]);
+    const entries = (device.createBindGroup.mock.calls[0][0] as unknown as { entries: { binding: number; resource: { buffer: object } }[] }).entries;
     expect(entries.map((entry) => entry.resource.buffer)).toEqual([records, target, device.queue.writeBuffer.mock.calls[1][0]]);
+    const pipeline = device.createComputePipeline.mock.results[0].value as FakePipeline;
+    expect(pipeline.descriptor.compute.constants).toEqual({ itemSize: 4 });
+    expect(pass.setPipeline).toHaveBeenCalledExactlyOnceWith(pipeline);
     expect(pass.dispatchWorkgroups).toHaveBeenCalledExactlyOnceWith(1, 1);
     expect(device.queue.submit).toHaveBeenCalledExactlyOnceWith(['commands']);
-    expect((device.createShaderModule.mock.calls[0][0]).code).toContain('bitcast<u32>(records[record])');
+    expect((device.createShaderModule.mock.calls[0][0]).code).toContain('data[bitcast<u32>(records[offset]) * itemSize + element] = records[offset + 1u + element];');
+  });
+
+  it('divides only by the item size, a pipeline constant', () => {
+    const { device } = fakeDevice();
+    const { uploads, attribute } = fixture(device);
+    uploads.scatter(attribute, list(1));
+    const code = device.createShaderModule.mock.calls[0][0].code;
+    expect(code).toContain('override itemSize: u32;');
+    expect(Array.from(code.matchAll(/[/%]\s*(\w+)/g), (match) => match[1])).toEqual(['itemSize']);
+  });
+
+  it('compiles one pipeline per item size, shared by every attribute of that size, all with one bind group layout', () => {
+    const { device, pass } = fakeDevice();
+    const { uploads, attribute, targets } = fixture(device);
+    const attributes = [attribute];
+    for (let i = 0; i < 3; i++) {
+      const other = new StorageBufferAttribute(new Float32Array(64), 1);
+      targets.set(other, { buffer: new FakeBuffer(256, 0) });
+      attributes.push(other);
+    }
+    const sizes = [12, 4, 12, 1];
+    for (let frame = 0; frame < 2; frame++) {
+      for (let i = 0; i < sizes.length; i++) uploads.scatter(attributes[i], list(2 + frame, sizes[i]));
+    }
+    const pipelines = device.createComputePipeline.mock.results.map((result) => result.value as FakePipeline);
+    expect(pipelines.map((pipeline) => pipeline.descriptor.compute.constants)).toEqual([{ itemSize: 12 }, { itemSize: 4 }, { itemSize: 1 }]);
+    const [matrices, colors, flags] = pipelines;
+    expect(pass.setPipeline.mock.calls.map((call) => call[0] as unknown)).toEqual([matrices, colors, matrices, flags, matrices, colors, matrices, flags]);
+    expect(device.createShaderModule).toHaveBeenCalledOnce();
+    expect(device.createBindGroupLayout).toHaveBeenCalledOnce();
+    expect(device.createPipelineLayout).toHaveBeenCalledOnce();
+    const groupLayout = device.createBindGroupLayout.mock.results[0].value as Created<{ entries: object[] }>;
+    const pipelineLayout = device.createPipelineLayout.mock.results[0].value as Created<{ bindGroupLayouts: object[] }>;
+    expect(groupLayout.descriptor.entries).toEqual([
+      { binding: 0, visibility: 0x4, buffer: { type: 'read-only-storage' } },
+      { binding: 1, visibility: 0x4, buffer: { type: 'storage' } },
+      { binding: 2, visibility: 0x4, buffer: { type: 'uniform' } }
+    ]);
+    expect(pipelineLayout.descriptor.bindGroupLayouts).toEqual([groupLayout]);
+    expect(pipelines.every((pipeline) => pipeline.descriptor.layout === pipelineLayout)).toBe(true);
+    expect(device.createBindGroup.mock.calls.map((call) => call[0].layout)).toEqual([groupLayout, groupLayout, groupLayout, groupLayout]);
   });
 
   it('splits more than 65535 workgroups over a second dimension', () => {
@@ -134,6 +183,9 @@ describe('WebGPUStorageUploads', () => {
     expect(created.every((buffer) => buffer.destroyed)).toBe(true);
     uploads.scatter(attribute, list(1));
     expect(device.createComputePipeline).toHaveBeenCalledTimes(2);
+    expect(device.createShaderModule).toHaveBeenCalledTimes(2);
+    expect(device.createBindGroupLayout).toHaveBeenCalledTimes(2);
+    expect(device.createPipelineLayout).toHaveBeenCalledTimes(2);
   });
 
   it('rejects uploads after uninstall', () => {

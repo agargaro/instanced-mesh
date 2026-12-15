@@ -1,6 +1,5 @@
 import type { StorageBufferAttribute, WebGPUBackend } from 'three/webgpu';
 import type { InstanceBuffer } from '../../core/InstanceBuffer.js';
-import type { InstanceChanges } from '../../core/InstanceChanges.js';
 import type { RendererContext } from '../RendererContext.js';
 import { assertRendererContextActive } from '../RendererContext.js';
 import type { StorageUploadBackend } from '../../install/ThreeInternals.js';
@@ -11,35 +10,51 @@ export interface ScatterTarget {
   records: GPUBuffer;
   params: GPUBuffer;
   group: GPUBindGroup;
+  /** Compiled for the item size of the attribute's buffer. */
+  pipeline: GPUComputePipeline;
 }
 
 const workgroupSize = 64;
 const maxWorkgroups = 65535;
 const minRecordBytes = 4096;
-/** `GPUBufferUsage` flags (WebGPU specification), not defined outside browsers. */
+/** `GPUBufferUsage` and `GPUShaderStage` flags (WebGPU specification), not defined outside browsers. */
 const copyDstUsage = 0x8;
 const uniformUsage = 0x40;
 const storageUsage = 0x80;
+const computeStage = 0x4;
 
+const groupLayoutDescriptor: GPUBindGroupLayoutDescriptor = {
+  entries: [
+    { binding: 0, visibility: computeStage, buffer: { type: 'read-only-storage' } },
+    { binding: 1, visibility: computeStage, buffer: { type: 'storage' } },
+    { binding: 2, visibility: computeStage, buffer: { type: 'uniform' } }
+  ]
+};
+
+/** `itemSize` is a pipeline constant, so compilers turn the division into a multiplication or a shift. Records hold the ID, then the values. */
 const shader = `
-struct Params { count: u32, itemSize: u32, stride: u32, unused: u32 };
+override itemSize: u32;
 @group(0) @binding(0) var<storage, read> records: array<f32>;
 @group(0) @binding(1) var<storage, read_write> data: array<f32>;
-@group(0) @binding(2) var<uniform> params: Params;
+@group(0) @binding(2) var<uniform> recordCount: u32;
 @compute @workgroup_size(${String(workgroupSize)})
 fn main(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) groups: vec3<u32>) {
   let thread = id.y * groups.x * ${String(workgroupSize)}u + id.x;
-  if (thread >= params.count * params.itemSize) { return; }
-  let element = thread % params.itemSize;
-  let record = (thread / params.itemSize) * params.stride;
-  data[bitcast<u32>(records[record]) * params.itemSize + element] = records[record + 1u + element];
+  if (thread >= recordCount * itemSize) { return; }
+  let record = thread / itemSize;
+  let element = thread - record * itemSize;
+  let offset = record * (itemSize + 1u);
+  data[bitcast<u32>(records[offset]) * itemSize + element] = records[offset + 1u + element];
 }`;
 
 export class WebGPUStorageUploads implements StorageUploadStrategy {
   private readonly _backend: StorageUploadBackend;
   private readonly _targets = new Map<StorageBufferAttribute, ScatterTarget>();
-  private readonly _params = new Uint32Array(4);
-  private _pipeline: GPUComputePipeline | null = null;
+  private readonly _pipelines = new Map<number, GPUComputePipeline>();
+  private readonly _recordCount = new Uint32Array(1);
+  private _module: GPUShaderModule | null = null;
+  private _groupLayout: GPUBindGroupLayout | null = null;
+  private _pipelineLayout: GPUPipelineLayout | null = null;
 
   public constructor(backend: WebGPUBackend, private readonly _context: RendererContext) {
     this._backend = backend as unknown as StorageUploadBackend;
@@ -67,11 +82,11 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
     changes.pack(buffer.array);
 
     const elements = changes.count * changes.recordStride;
-    const resources = this.getTarget(device, attribute, target, elements * 4);
+    const resources = this.getTarget(device, attribute, target, changes.itemSize, elements * 4);
 
     device.queue.writeBuffer(resources.records, 0, changes.records, 0, elements);
-    this.writeParams(device, resources.params, changes);
-    this.dispatch(device, resources.group, changes.count * changes.itemSize);
+    this.writeRecordCount(device, resources.params, changes.count);
+    this.dispatch(device, resources, changes.count * changes.itemSize);
 
     return true;
   }
@@ -86,7 +101,7 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
     this._targets.delete(attribute);
   }
 
-  /** Destroys the scatter buffers of every attribute. */
+  /** Destroys the scatter buffers of every attribute and drops the pipelines. */
   public dispose(): void {
     const attributes = Array.from(this._targets.keys());
 
@@ -94,7 +109,10 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
       this.release(attributes[i]);
     }
 
-    this._pipeline = null;
+    this._pipelines.clear();
+    this._module = null;
+    this._groupLayout = null;
+    this._pipelineLayout = null;
   }
 
   private getDevice(): GPUDevice | null {
@@ -103,15 +121,16 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
     return this._backend.device ?? null;
   }
 
-  private getTarget(device: GPUDevice, attribute: StorageBufferAttribute, target: GPUBuffer, bytes: number): ScatterTarget {
+  private getTarget(device: GPUDevice, attribute: StorageBufferAttribute, target: GPUBuffer, itemSize: number, bytes: number): ScatterTarget {
     let resources = this._targets.get(attribute);
 
     if (resources !== undefined && resources.target === target && resources.records.size >= bytes) return resources;
 
     const records = this.getRecords(device, bytes, resources);
     const params = resources === undefined ? device.createBuffer({ size: 16, usage: uniformUsage | copyDstUsage }) : resources.params;
+    const group = this.createGroup(device, records, target, params);
 
-    resources = { target, records, params, group: this.createGroup(device, records, target, params) };
+    resources = { target, records, params, group, pipeline: this.getPipeline(device, itemSize) };
     this._targets.set(attribute, resources);
 
     return resources;
@@ -127,7 +146,7 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
   }
 
   private createGroup(device: GPUDevice, records: GPUBuffer, target: GPUBuffer, params: GPUBuffer): GPUBindGroup {
-    const layout = this.getPipeline(device).getBindGroupLayout(0);
+    const layout = this.getGroupLayout(device);
 
     const entries = [
       { binding: 0, resource: { buffer: records } },
@@ -138,27 +157,50 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
     return device.createBindGroup({ layout, entries });
   }
 
-  private getPipeline(device: GPUDevice): GPUComputePipeline {
-    return this._pipeline ??= device.createComputePipeline({ layout: 'auto', compute: { module: device.createShaderModule({ code: shader }), entryPoint: 'main' } });
+  private getGroupLayout(device: GPUDevice): GPUBindGroupLayout {
+    let layout = this._groupLayout;
+
+    if (layout === null) {
+      layout = device.createBindGroupLayout(groupLayoutDescriptor);
+      this._groupLayout = layout;
+    }
+
+    return layout;
   }
 
-  private writeParams(device: GPUDevice, params: GPUBuffer, changes: InstanceChanges): void {
-    const values = this._params;
+  private getPipeline(device: GPUDevice, itemSize: number): GPUComputePipeline {
+    let pipeline = this._pipelines.get(itemSize);
 
-    values[0] = changes.count;
-    values[1] = changes.itemSize;
-    values[2] = changes.recordStride;
+    if (pipeline === undefined) {
+      pipeline = this.createPipeline(device, itemSize);
+      this._pipelines.set(itemSize, pipeline);
+    }
+
+    return pipeline;
+  }
+
+  private createPipeline(device: GPUDevice, itemSize: number): GPUComputePipeline {
+    const layout = this._pipelineLayout ??= device.createPipelineLayout({ bindGroupLayouts: [this.getGroupLayout(device)] });
+    const module = this._module ??= device.createShaderModule({ code: shader });
+
+    return device.createComputePipeline({ layout, compute: { module, entryPoint: 'main', constants: { itemSize } } });
+  }
+
+  private writeRecordCount(device: GPUDevice, params: GPUBuffer, count: number): void {
+    const values = this._recordCount;
+
+    values[0] = count;
     device.queue.writeBuffer(params, 0, values);
   }
 
-  private dispatch(device: GPUDevice, group: GPUBindGroup, threads: number): void {
+  private dispatch(device: GPUDevice, resources: ScatterTarget, threads: number): void {
     const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     const workgroups = Math.ceil(threads / workgroupSize);
     const x = Math.min(workgroups, maxWorkgroups);
 
-    pass.setPipeline(this.getPipeline(device));
-    pass.setBindGroup(0, group);
+    pass.setPipeline(resources.pipeline);
+    pass.setBindGroup(0, resources.group);
     pass.dispatchWorkgroups(x, Math.ceil(workgroups / x));
     pass.end();
     device.queue.submit([encoder.finish()]);
