@@ -158,7 +158,14 @@ export class WebGPUStorageUploads implements StorageUploadStrategy {
   }
 
   private getGroupLayout(device: GPUDevice): GPUBindGroupLayout {
-    return this._groupLayout ??= device.createBindGroupLayout(groupLayoutDescriptor);
+    let layout = this._groupLayout;
+
+    if (layout === null) {
+      layout = device.createBindGroupLayout(groupLayoutDescriptor);
+      this._groupLayout = layout;
+    }
+
+    return layout;
   }
 
   private getPipeline(device: GPUDevice, itemSize: number): GPUComputePipeline {
